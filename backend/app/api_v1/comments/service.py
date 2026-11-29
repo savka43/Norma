@@ -3,16 +3,19 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api_v1.auth.dependencies import get_supervisor
 from app.api_v1.comments import crud
+from app.api_v1.comments.dependencies import get_comment
 from app.api_v1.comments.schemas import (
     CommentAnchor,
     CommentCreate,
     CommentListParams,
     CommentResponse,
 )
+from app.api_v1.documents.dependencies import get_accessible_version
 from app.api_v1.documents.structure import SemanticBlock, semantic_blocks, utf16_length, utf16_slice
 from app.api_v1.supervisor_groups.schemas import PageParams
-from app.core.models import Comment, CommentEvent, Document, DocumentVersion
+from app.core.models import Comment, CommentEvent, Document, DocumentVersion, User
 
 
 def validate_anchor(blocks: list[SemanticBlock], anchor: CommentAnchor, quote: str) -> None:
@@ -96,35 +99,43 @@ async def visible_comments(
 
 
 async def create_comment(
-    session: AsyncSession, version: DocumentVersion, author_id: UUID, data: CommentCreate
-) -> Comment:
+    session: AsyncSession, version_id: UUID, supervisor: User, data: CommentCreate
+) -> tuple[Comment, DocumentVersion]:
+    version = await get_accessible_version(version_id, get_supervisor(supervisor), session)
     validate_anchor(semantic_blocks(version.content), data.anchor, data.quote)
     comment = Comment(
         version_id=version.id,
-        author_id=author_id,
+        author_id=supervisor.id,
         body=data.body,
         quote=data.quote,
         anchor=data.anchor.model_dump(mode="json"),
     )
     session.add(comment)
     await session.flush()
-    session.add(CommentEvent(comment_id=comment.id, actor_id=author_id, revision=1, status="open"))
+    session.add(
+        CommentEvent(comment_id=comment.id, actor_id=supervisor.id, revision=1, status="open")
+    )
     await session.commit()
-    return comment
+    return comment, version
 
 
 async def resolve_comment(
-    session: AsyncSession, comment: Comment, actor_id: UUID, expected_revision: int
-) -> None:
+    session: AsyncSession, comment_id: UUID, actor: User, expected_revision: int
+) -> Comment:
+    await get_comment(comment_id, actor, session)
+    comment = await crud.find_comment(session, comment_id, lock=True)
+    if comment is None:
+        raise HTTPException(404, "Comment not found")
     if comment.revision != expected_revision or comment.status != "open":
         raise HTTPException(409, "Comment status or revision conflict")
     comment.status, comment.revision = "resolved", comment.revision + 1
     session.add(
         CommentEvent(
             comment_id=comment.id,
-            actor_id=actor_id,
+            actor_id=actor.id,
             revision=comment.revision,
             status="resolved",
         )
     )
     await session.commit()
+    return comment

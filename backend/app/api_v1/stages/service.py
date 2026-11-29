@@ -4,10 +4,12 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api_v1.auth.dependencies import get_supervisor
 from app.api_v1.stages import crud
 from app.api_v1.stages.schemas import StageResponse, StageWrite
+from app.api_v1.theses.dependencies import get_locked_owned_thesis
 from app.api_v1.theses.schemas import ThesisResponse
-from app.core.models import StageEvent, StageStatus, Thesis, ThesisStage
+from app.core.models import StageEvent, StageStatus, Thesis, ThesisStage, User
 
 
 def stage_snapshot(stage: ThesisStage) -> dict[str, str | int]:
@@ -61,12 +63,13 @@ def thesis_response(thesis: Thesis, stages: list[ThesisStage], as_of: date) -> T
 
 async def write_stage(
     session: AsyncSession,
-    thesis: Thesis,
-    actor_id: UUID,
+    thesis_id: UUID,
+    supervisor: User,
     data: StageWrite,
     *,
     stage_id: UUID | None = None,
-) -> list[ThesisStage]:
+) -> tuple[Thesis, list[ThesisStage]]:
+    thesis = await get_locked_owned_thesis(thesis_id, get_supervisor(supervisor), session)
     # Every plan writer must first lock the parent thesis, then read its stages.
     if thesis.revision != data.expected_revision:
         raise HTTPException(status.HTTP_409_CONFLICT, "Thesis revision conflict")
@@ -110,7 +113,7 @@ async def write_stage(
             session.add(
                 StageEvent(
                     stage_id=stage.id,
-                    actor_id=actor_id,
+                    actor_id=supervisor.id,
                     thesis_revision=thesis.revision,
                     kind="created" if stage.id not in before else "updated",
                     before=before.get(stage.id),
@@ -118,4 +121,4 @@ async def write_stage(
                 )
             )
     await session.commit()
-    return stages
+    return thesis, stages

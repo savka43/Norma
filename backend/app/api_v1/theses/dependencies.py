@@ -28,4 +28,3 @@ async def get_locked_owned_thesis(
 
 
 AccessibleThesisDep = Annotated[Thesis, Depends(get_accessible_thesis)]
-LockedOwnedThesisDep = Annotated[Thesis, Depends(get_locked_owned_thesis)]

@@ -22,7 +22,7 @@ LeaseIdDep = Annotated[UUID, Header(alias="X-Edit-Lease")]
 
 async def get_owned_thesis(thesis_id: UUID, user: StudentDep, session: SessionDep) -> Thesis:
     # A lock serializes explicit document creation for an existing thesis.
-    thesis = await find_accessible_thesis(session, thesis_id, user, lock=True)
+    thesis = await find_accessible_thesis(session, thesis_id, get_student(user), lock=True)
     if thesis is None:
         raise HTTPException(404, "Thesis not found")
     return thesis
@@ -40,7 +40,7 @@ async def get_accessible_document(
 async def get_locked_owned_document(
     document_id: UUID, user: StudentDep, session: SessionDep
 ) -> Document:
-    document = await crud.find_document(session, document_id, user, lock=True)
+    document = await crud.find_document(session, document_id, get_student(user), lock=True)
     if document is None:
         raise HTTPException(404, "Document not found")
     return document
@@ -55,7 +55,5 @@ async def get_accessible_version(
     return version
 
 
-OwnedThesisDep = Annotated[Thesis, Depends(get_owned_thesis)]
 AccessibleDocumentDep = Annotated[Document, Depends(get_accessible_document)]
-LockedOwnedDocumentDep = Annotated[Document, Depends(get_locked_owned_document)]
 AccessibleVersionDep = Annotated[DocumentVersion, Depends(get_accessible_version)]

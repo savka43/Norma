@@ -1,5 +1,6 @@
 from datetime import timedelta
 from typing import Protocol
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.concurrency import run_in_threadpool
 
 from app.api_v1.documents.crud import database_now
+from app.api_v1.documents.dependencies import get_accessible_version, get_student
 from app.api_v1.documents.structure import document_text
 from app.api_v1.plagiarism import crud
 from app.api_v1.plagiarism.client import ProviderError, ProviderStatus
@@ -34,8 +36,9 @@ def text_payload(version: DocumentVersion, settings: Settings) -> bytes:
 
 
 async def enqueue(
-    session: AsyncSession, version: DocumentVersion, student: User, settings: Settings
+    session: AsyncSession, version_id: UUID, student: User, settings: Settings
 ) -> PlagiarismCheck:
+    version = await get_accessible_version(version_id, get_student(student), session)
     if not settings.plagiarism_enabled:
         raise HTTPException(503, "Antiplagiat is disabled")
     try:

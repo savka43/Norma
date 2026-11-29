@@ -1,10 +1,10 @@
 from hashlib import sha256
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_v1.documents import crud, service
+from app.api_v1.documents.dependencies import get_locked_owned_document
 from app.api_v1.documents.docx_import import ImportResult
 from app.core.models import Document, DocumentAsset, DocumentImport, DocumentVersion, User
 
@@ -19,9 +19,7 @@ async def apply_import(
     result: ImportResult,
 ) -> tuple[Document, DocumentVersion, DocumentImport]:
     # Conversion takes place before this lock. Recheck lease/revision after waiting for it.
-    document = await crud.find_document(session, document_id, student, lock=True)
-    if document is None:
-        raise HTTPException(404, "Document not found")
+    document = await get_locked_owned_document(document_id, student, session)
     await service.require_revision_and_lease(
         session, document, student.id, lease_id, expected_revision
     )

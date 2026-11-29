@@ -11,6 +11,7 @@ from app.api_v1.dependencies import SessionDep, SettingsDep
 from app.core.security import SESSION_COOKIE_NAME, SESSION_COOKIE_PATH
 
 router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(require_csrf_header)])
+account_router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post(
@@ -69,7 +70,7 @@ async def logout(session: SessionDep, settings: SettingsDep, token: SessionToken
     return response
 
 
-@router.get("/me", responses={401: {"description": "Требуется вход"}})
+@account_router.get("/me", responses={401: {"description": "Требуется вход"}})
 async def me(user: CurrentUserDep, response: Response) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
     return UserResponse.model_validate(user)

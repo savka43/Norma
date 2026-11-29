@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
@@ -24,7 +25,7 @@ PageParamsDep = Annotated[PageParams, Query()]
 async def create_group(
     data: GroupCreate, supervisor: SupervisorDep, session: SessionDep
 ) -> GroupResponse:
-    group = await service.create_group(session, supervisor.id, data)
+    group = await service.create_group(session, supervisor, data)
     return GroupResponse.model_validate(group)
 
 
@@ -69,10 +70,10 @@ async def list_students(
     },
 )
 async def add_student(
-    data: StudentAdd, group: OwnedGroupDep, session: SessionDep
+    data: StudentAdd, group_id: UUID, supervisor: SupervisorDep, session: SessionDep
 ) -> MembershipResponse:
     try:
-        membership = await service.add_student(session, group.id, data.student_id)
+        membership = await service.add_student(session, group_id, supervisor, data.student_id)
     except service.StudentNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Student not found") from exc
     except service.StudentAlreadyAssignedError as exc:

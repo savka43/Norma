@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
@@ -28,12 +29,12 @@ PageParamsDep = Annotated[PageParams, Query()]
     "/document-versions/{version_id}/comments", status_code=201, responses={403: {}, 404: {}}
 )
 async def create_comment(
-    version: AccessibleVersionDep,
+    version_id: UUID,
     data: CommentCreate,
     supervisor: SupervisorDep,
     session: SessionDep,
 ) -> CommentResponse:
-    comment = await service.create_comment(session, version, supervisor.id, data)
+    comment, version = await service.create_comment(session, version_id, supervisor, data)
     return service.comment_response(
         comment,
         await service.current_blocks(session, version.document_id),
@@ -73,11 +74,9 @@ async def get_comment(
 
 @router.patch("/comments/{comment_id}", responses={404: {}, 409: {}})
 async def resolve_comment(
-    comment: AccessibleCommentDep, data: CommentResolve, user: CurrentUserDep, session: SessionDep
+    comment_id: UUID, data: CommentResolve, user: CurrentUserDep, session: SessionDep
 ) -> CommentResponse:
-    locked = await crud.find_comment(session, comment.id, lock=True)
-    assert locked is not None
-    await service.resolve_comment(session, locked, user.id, data.expected_revision)
+    locked = await service.resolve_comment(session, comment_id, user, data.expected_revision)
     version = await document_crud.find_version(session, locked.version_id)
     assert version is not None
     return service.comment_response(

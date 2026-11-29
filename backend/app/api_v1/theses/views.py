@@ -23,7 +23,7 @@ async def create_thesis(
     data: ThesisCreate, supervisor: SupervisorDep, session: SessionDep
 ) -> ThesisResponse:
     try:
-        thesis = await service.create_thesis(session, supervisor.id, data)
+        thesis = await service.create_thesis(session, supervisor, data)
     except service.StudentNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Student not found") from exc
     except service.ThesisAlreadyExistsError as exc:

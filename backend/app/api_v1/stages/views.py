@@ -8,7 +8,7 @@ from app.api_v1.auth.dependencies import SupervisorDep
 from app.api_v1.dependencies import SessionDep
 from app.api_v1.documents.dependencies import LeaseIdDep, StudentDep
 from app.api_v1.stages import crud, service, workflow
-from app.api_v1.stages.dependencies import AccessibleStageDep, StagePlanForUpdateDep
+from app.api_v1.stages.dependencies import AccessibleStageDep
 from app.api_v1.stages.schemas import (
     GroupProgressPage,
     StageActionResponse,
@@ -24,7 +24,7 @@ from app.api_v1.stages.schemas import (
 )
 from app.api_v1.supervisor_groups.dependencies import OwnedGroupDep
 from app.api_v1.supervisor_groups.schemas import PageParams
-from app.api_v1.theses.dependencies import AccessibleThesisDep, LockedOwnedThesisDep
+from app.api_v1.theses.dependencies import AccessibleThesisDep
 from app.api_v1.users.schemas import StudentSummary
 from app.core.models import ThesisStage
 
@@ -97,9 +97,9 @@ async def list_stages(
     responses={403: {}, 404: {}, 409: {}},
 )
 async def create_stage(
-    data: StageWrite, thesis: LockedOwnedThesisDep, supervisor: SupervisorDep, session: SessionDep
+    data: StageWrite, thesis_id: UUID, supervisor: SupervisorDep, session: SessionDep
 ) -> StagePage:
-    stages = await service.write_stage(session, thesis, supervisor.id, data)
+    thesis, stages = await service.write_stage(session, thesis_id, supervisor, data)
     as_of = datetime.now(UTC).date()
     return StagePage(
         items=[service.stage_response(stage, as_of) for stage in stages],
@@ -110,13 +110,14 @@ async def create_stage(
 
 @router.patch("/stages/{stage_id}", responses={403: {}, 404: {}, 409: {}})
 async def update_stage(
-    stage_id: UUID,
     data: StageWrite,
-    thesis: StagePlanForUpdateDep,
     supervisor: SupervisorDep,
+    stage: AccessibleStageDep,
     session: SessionDep,
 ) -> StagePage:
-    stages = await service.write_stage(session, thesis, supervisor.id, data, stage_id=stage_id)
+    thesis, stages = await service.write_stage(
+        session, stage.thesis_id, supervisor, data, stage_id=stage.id
+    )
     as_of = datetime.now(UTC).date()
     return StagePage(
         items=[service.stage_response(stage, as_of) for stage in stages],

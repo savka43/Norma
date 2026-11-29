@@ -37,11 +37,13 @@ AccessibleCheckDep = Annotated[PlagiarismCheck, Depends(get_accessible_check)]
 async def create_check(
     _data: CheckCreate,
     student: StudentDep,
-    version: AccessibleVersionDep,
+    version_id: UUID,
     session: SessionDep,
     settings: SettingsDep,
 ) -> CheckResponse:
-    return CheckResponse.model_validate(await service.enqueue(session, version, student, settings))
+    return CheckResponse.model_validate(
+        await service.enqueue(session, version_id, student, settings)
+    )
 
 
 @router.get(version_checks, responses={404: {}})

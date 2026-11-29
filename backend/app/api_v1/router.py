@@ -1,5 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api_v1.auth.dependencies import get_current_user
+from app.api_v1.auth.views import account_router
 from app.api_v1.auth.views import router as auth_router
 from app.api_v1.comments.views import router as comments_router
 from app.api_v1.documents.diff_views import router as document_diff_router
@@ -17,14 +19,18 @@ from app.api_v1.users.views import router as users_router
 router = APIRouter(prefix="/api/v1")
 router.include_router(health_router)
 router.include_router(auth_router)
-router.include_router(groups_router)
-router.include_router(users_router)
-router.include_router(theses_router)
-router.include_router(stages_router)
-router.include_router(formatting_router)
-router.include_router(documents_router)
-router.include_router(document_import_router)
-router.include_router(document_formatting_router)
-router.include_router(document_diff_router)
-router.include_router(comments_router)
-router.include_router(plagiarism_router)
+
+protected = APIRouter(dependencies=[Depends(get_current_user)])
+protected.include_router(account_router)
+protected.include_router(groups_router)
+protected.include_router(users_router)
+protected.include_router(theses_router)
+protected.include_router(stages_router)
+protected.include_router(formatting_router)
+protected.include_router(documents_router)
+protected.include_router(document_import_router)
+protected.include_router(document_formatting_router)
+protected.include_router(document_diff_router)
+protected.include_router(comments_router)
+protected.include_router(plagiarism_router)
+router.include_router(protected)

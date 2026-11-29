@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_v1.documents import crud
 from app.api_v1.documents.chapters import preserves_chapters
+from app.api_v1.documents.dependencies import get_locked_owned_document, get_owned_thesis
 from app.api_v1.documents.images import NormalizedImage
 from app.api_v1.documents.lexical import empty_content
 from app.api_v1.documents.schemas import DocumentSave, RestoreRequest, VersionCreate
@@ -31,8 +32,9 @@ async def require_template(session: AsyncSession, version_id: UUID, supervisor_i
 
 
 async def create_document(
-    session: AsyncSession, thesis: Thesis, template_version_id: UUID
+    session: AsyncSession, thesis_id: UUID, student: User, template_version_id: UUID
 ) -> Document:
+    thesis = await get_owned_thesis(thesis_id, student, session)
     if await crud.find_by_thesis(session, thesis.id) is not None:
         raise HTTPException(409, "Thesis already has a document")
     await require_template(session, template_version_id, thesis.supervisor_id)
@@ -45,8 +47,9 @@ async def create_document(
 
 
 async def acquire_lease(
-    session: AsyncSession, document: Document, holder_id: UUID, seconds: int
+    session: AsyncSession, document_id: UUID, student: User, seconds: int
 ) -> DocumentEditLease:
+    document = await get_locked_owned_document(document_id, student, session)
     now = await crud.database_now(session)
     lease = await crud.find_lease(session, document.id)
     if lease is not None and lease.expires_at > now:
@@ -54,7 +57,7 @@ async def acquire_lease(
     if lease is None:
         lease = DocumentEditLease(document_id=document.id)
         session.add(lease)
-    lease.lease_id, lease.holder_id = uuid4(), holder_id
+    lease.lease_id, lease.holder_id = uuid4(), student.id
     lease.acquired_at, lease.expires_at = now, now + timedelta(seconds=seconds)
     await session.commit()
     return lease
@@ -76,20 +79,22 @@ async def require_lease(
 
 
 async def renew_lease(
-    session: AsyncSession, document: Document, holder_id: UUID, lease_id: UUID, seconds: int
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID, seconds: int
 ) -> DocumentEditLease:
-    lease = await require_lease(session, document, holder_id, lease_id)
+    document = await get_locked_owned_document(document_id, student, session)
+    lease = await require_lease(session, document, student.id, lease_id)
     lease.expires_at = await crud.database_now(session) + timedelta(seconds=seconds)
     await session.commit()
     return lease
 
 
 async def release_lease(
-    session: AsyncSession, document: Document, holder_id: UUID, lease_id: UUID
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID
 ) -> None:
+    document = await get_locked_owned_document(document_id, student, session)
     lease = await crud.find_lease(session, document.id)
     if lease is not None:
-        if lease.lease_id != lease_id or lease.holder_id != holder_id:
+        if lease.lease_id != lease_id or lease.holder_id != student.id:
             raise HTTPException(409, "Edit lease is no longer owned")
         await session.delete(lease)
     await session.commit()
@@ -108,9 +113,12 @@ async def require_revision_and_lease(
 
 
 async def save_document(
-    session: AsyncSession, document: Document, actor_id: UUID, lease_id: UUID, data: DocumentSave
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID, data: DocumentSave
 ) -> Document:
-    await require_revision_and_lease(session, document, actor_id, lease_id, data.expected_revision)
+    document = await get_locked_owned_document(document_id, student, session)
+    await require_revision_and_lease(
+        session, document, student.id, lease_id, data.expected_revision
+    )
     content = data.content.stored()
     await require_editable(session, document, content, data.template_version_id)
     stage_ids = data.content.chapter_stage_ids()
@@ -143,9 +151,7 @@ async def create_image_asset(
     expected_revision: int,
     image: NormalizedImage,
 ) -> DocumentAsset:
-    document = await crud.find_document(session, document_id, student, lock=True)
-    if document is None:
-        raise HTTPException(404, "Document not found")
+    document = await get_locked_owned_document(document_id, student, session)
     await require_revision_and_lease(session, document, student.id, lease_id, expected_revision)
     asset = DocumentAsset(
         document_id=document.id,
@@ -185,18 +191,24 @@ async def add_snapshot(
 
 
 async def create_version(
-    session: AsyncSession, document: Document, actor_id: UUID, lease_id: UUID, data: VersionCreate
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID, data: VersionCreate
 ) -> DocumentVersion:
-    await require_revision_and_lease(session, document, actor_id, lease_id, data.expected_revision)
-    version = await add_snapshot(session, document, actor_id, data.comment)
+    document = await get_locked_owned_document(document_id, student, session)
+    await require_revision_and_lease(
+        session, document, student.id, lease_id, data.expected_revision
+    )
+    version = await add_snapshot(session, document, student.id, data.comment)
     await session.commit()
     return version
 
 
 async def restore_version(
-    session: AsyncSession, document: Document, actor_id: UUID, lease_id: UUID, data: RestoreRequest
-) -> DocumentVersion:
-    await require_revision_and_lease(session, document, actor_id, lease_id, data.expected_revision)
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID, data: RestoreRequest
+) -> tuple[Document, DocumentVersion]:
+    document = await get_locked_owned_document(document_id, student, session)
+    await require_revision_and_lease(
+        session, document, student.id, lease_id, data.expected_revision
+    )
     source = await crud.find_version(session, data.version_id, document.id)
     if source is None:
         raise HTTPException(404, "Document version not found")
@@ -207,10 +219,10 @@ async def restore_version(
     document.revision += 1
     document.updated_at = await crud.database_now(session)
     version = await add_snapshot(
-        session, document, actor_id, data.comment, restored_from_id=source.id
+        session, document, student.id, data.comment, restored_from_id=source.id
     )
     await session.commit()
-    return version
+    return document, version
 
 
 async def require_editable(

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from app.api_v1.auth.dependencies import CurrentUserDep, SupervisorDep
 from app.api_v1.dependencies import SessionDep
 from app.api_v1.formatting import crud, service
-from app.api_v1.formatting.dependencies import AccessibleTemplateDep, LockedOwnedTemplateDep
+from app.api_v1.formatting.dependencies import AccessibleTemplateDep
 from app.api_v1.formatting.presets import gost_parameters
 from app.api_v1.formatting.schemas import (
     TemplateCreate,
@@ -34,7 +34,7 @@ async def get_gost_preset(user: CurrentUserDep, response: Response) -> TemplateP
 async def create_template(
     data: TemplateCreate, supervisor: SupervisorDep, session: SessionDep
 ) -> TemplateCreatedResponse:
-    template, version = await service.create_template(session, supervisor.id, data)
+    template, version = await service.create_template(session, supervisor, data)
     return TemplateCreatedResponse(
         template=TemplateResponse.model_validate(template),
         version=TemplateVersionResponse.model_validate(version),
@@ -72,9 +72,9 @@ async def list_versions(
     "/formatting-templates/{template_id}/versions", status_code=201, responses={404: {}, 409: {}}
 )
 async def create_version(
-    data: TemplateVersionCreate, template: LockedOwnedTemplateDep, session: SessionDep
+    data: TemplateVersionCreate, template_id: UUID, supervisor: SupervisorDep, session: SessionDep
 ) -> TemplateVersionResponse:
-    version = await service.create_version(session, template, data)
+    version = await service.create_version(session, template_id, supervisor, data)
     return TemplateVersionResponse.model_validate(version)
 
 

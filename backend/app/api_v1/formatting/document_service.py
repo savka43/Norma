@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_v1.documents import crud as document_crud
 from app.api_v1.documents import service as document_service
+from app.api_v1.documents.dependencies import get_locked_owned_document
 from app.api_v1.documents.export.docx import ImageAsset, UnsupportedExport, render_docx
 from app.api_v1.documents.export.pdf import (
     ConversionFailed,
@@ -18,7 +19,7 @@ from app.api_v1.formatting.document_schemas import FormattingApply, FormattingIs
 from app.api_v1.formatting.normalize import formatting_issues, normalize
 from app.api_v1.formatting.schemas import TemplateParameters
 from app.core.config import Settings
-from app.core.models import Document, DocumentVersion, FormattingTemplateVersion, Thesis
+from app.core.models import Document, DocumentVersion, FormattingTemplateVersion, Thesis, User
 
 MAX_EXPORT_BYTES = 32 * 1024 * 1024
 EXPORT_SLOTS = BoundedSemaphore(2)
@@ -31,10 +32,11 @@ async def version_parameters(session: AsyncSession, version_id: UUID) -> Templat
 
 
 async def apply_formatting(
-    session: AsyncSession, document: Document, actor_id: UUID, lease_id: UUID, data: FormattingApply
-) -> tuple[DocumentVersion, DocumentVersion, list[FormattingIssue]]:
+    session: AsyncSession, document_id: UUID, student: User, lease_id: UUID, data: FormattingApply
+) -> tuple[Document, DocumentVersion, DocumentVersion, list[FormattingIssue]]:
+    document = await get_locked_owned_document(document_id, student, session)
     await document_service.require_revision_and_lease(
-        session, document, actor_id, lease_id, data.expected_revision
+        session, document, student.id, lease_id, data.expected_revision
     )
     content = normalize(document.content)
     await document_service.require_editable(session, document, content, data.template_version_id)
@@ -44,17 +46,17 @@ async def apply_formatting(
     parameters = await version_parameters(session, data.template_version_id)
     issues = formatting_issues(document.content, parameters)
     previous = await document_service.add_snapshot(
-        session, document, actor_id, "Before applying formatting template"
+        session, document, student.id, "Before applying formatting template"
     )
     document.content = content
     document.template_version_id = data.template_version_id
     document.revision += 1
     document.updated_at = await document_crud.database_now(session)
     version = await document_service.add_snapshot(
-        session, document, actor_id, "Applied formatting template"
+        session, document, student.id, "Applied formatting template"
     )
     await session.commit()
-    return previous, version, issues
+    return document, previous, version, issues
 
 
 async def export_assets(session: AsyncSession, version: DocumentVersion) -> dict[UUID, ImageAsset]:

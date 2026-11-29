@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -5,7 +7,6 @@ from app.api_v1.dependencies import SessionDep, SettingsDep
 from app.api_v1.documents.dependencies import (
     AccessibleVersionDep,
     LeaseIdDep,
-    LockedOwnedDocumentDep,
     StudentDep,
 )
 from app.api_v1.documents.export.docx import DOCX_MEDIA_TYPE
@@ -48,14 +49,14 @@ async def check_formatting(
 )
 async def apply_formatting(
     data: FormattingApply,
-    document: LockedOwnedDocumentDep,
+    document_id: UUID,
     student: StudentDep,
     lease_id: LeaseIdDep,
     session: SessionDep,
     response: Response,
 ) -> FormattingApplied:
-    previous, version, issues = await document_service.apply_formatting(
-        session, document, student.id, lease_id, data
+    document, previous, version, issues = await document_service.apply_formatting(
+        session, document_id, student, lease_id, data
     )
     response.headers["Cache-Control"] = "no-store"
     return FormattingApplied(

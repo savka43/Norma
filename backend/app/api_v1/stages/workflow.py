@@ -6,8 +6,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api_v1.auth.dependencies import get_supervisor
 from app.api_v1.documents import service as document_service
 from app.api_v1.documents.chapters import chapter_blocks
+from app.api_v1.documents.dependencies import get_student
 from app.api_v1.stages import crud, service
 from app.api_v1.stages.schemas import (
     StageActionResponse,
@@ -86,6 +88,7 @@ async def record_transition(
 async def submit(
     session: AsyncSession, stage_id: UUID, user: User, lease_id: UUID, data: StageSubmit
 ) -> StageActionResponse:
+    get_student(user)
     thesis, stage, document = await lock_context(session, stage_id, user, data.expected_revision)
     if stage.status not in {StageStatus.IN_PROGRESS, StageStatus.CHANGES_REQUESTED}:
         raise HTTPException(409, "Stage cannot be submitted in its current status")
@@ -117,6 +120,10 @@ async def decide(
     data: StageDecision,
     action: Literal["request-changes", "confirm", "resume"],
 ) -> StageActionResponse:
+    if action == "resume":
+        get_student(user)
+    else:
+        get_supervisor(user)
     thesis, stage, _ = await lock_context(session, stage_id, user, data.expected_revision)
     required = StageStatus.CHANGES_REQUESTED if action == "resume" else StageStatus.IN_REVIEW
     if stage.status != required or stage.submitted_version_id != data.submitted_version_id:

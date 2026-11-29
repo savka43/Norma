@@ -29,4 +29,3 @@ async def get_locked_owned_template(
 
 
 AccessibleTemplateDep = Annotated[FormattingTemplate, Depends(get_accessible_template)]
-LockedOwnedTemplateDep = Annotated[FormattingTemplate, Depends(get_locked_owned_template)]
