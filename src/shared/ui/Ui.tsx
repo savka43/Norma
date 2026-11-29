@@ -1,9 +1,11 @@
 import { useId } from 'react'
 import type {
   ButtonHTMLAttributes,
+  ComponentProps,
   InputHTMLAttributes,
   ReactNode,
 } from 'react'
+import { Link } from 'react-router-dom'
 import styles from './Ui.module.css'
 
 export function Button({
@@ -18,6 +20,18 @@ export function Button({
       type="button"
       {...props}
       className={`${styles.button} ${styles[variant]} ${className}`}
+    />
+  )
+}
+
+export function ActionLink({
+  className = '',
+  ...props
+}: ComponentProps<typeof Link>) {
+  return (
+    <Link
+      {...props}
+      className={`${styles.button} ${styles.primary} ${styles.actionLink} ${className}`}
     />
   )
 }

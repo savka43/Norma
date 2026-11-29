@@ -67,53 +67,87 @@ export function StudentHeader({
   pending: boolean
 }) {
   const { pathname } = useLocation()
-  const assigned = useApi<Page<Thesis>>('/theses?limit=1')
-  const work = assigned.data?.items[0]
+  const supervisor = user.role === 'supervisor'
+  const assigned = useApi<Page<Thesis>>('/theses?limit=1', !supervisor)
+  const work = !supervisor && assigned.data?.items[0]
   const base = work && '/works/' + work.id
   return (
     <header className={shell.header}>
       <div className={shell.headerInner}>
-        <Link className={shell.brand} to="/works">
+        <Link className={shell.brand} to={supervisor ? '/dashboard' : '/works'}>
           <Wordmark />
         </Link>
-        <nav className={shell.studentNav} aria-label="Кабинет студента">
-          <Link
-            className={shell.navItem}
-            to="/works"
-            aria-current={
-              pathname === '/works' || pathname === base ? 'page' : undefined
-            }
-          >
-            Моя ВКР
-          </Link>
-          {base ? (
+        <nav
+          className={shell.studentNav}
+          aria-label={supervisor ? 'Кабинет руководителя' : 'Кабинет студента'}
+        >
+          {supervisor ? (
             <>
-              <NavLink className={shell.navItem} to={base + '/edit'}>
-                Редактор
-              </NavLink>
-              <NavLink className={shell.navItem} to={base + '/reviews'}>
-                Проверки
-              </NavLink>
+              {[
+                ['/dashboard', 'Главная'],
+                ['/works', 'Студенты'],
+                ['/checks', 'Проверки'],
+                ['/templates', 'Материалы'],
+              ].map(([to, label]) => (
+                <Link
+                  key={to}
+                  className={shell.navItem}
+                  to={to}
+                  aria-current={
+                    pathname === to ||
+                    pathname.startsWith(to + '/') ||
+                    (to === '/works' && pathname.startsWith('/groups'))
+                      ? 'page'
+                      : undefined
+                  }
+                >
+                  {label}
+                </Link>
+              ))}
             </>
           ) : (
             <>
-              <span
-                className={shell.unavailable}
-                title="Доступно после назначения ВКР"
+              <Link
+                className={shell.navItem}
+                to="/works"
+                aria-current={
+                  pathname === '/works' || pathname === base
+                    ? 'page'
+                    : undefined
+                }
               >
-                Редактор
-              </span>
-              <span
-                className={shell.unavailable}
-                title="Доступно после назначения ВКР"
-              >
-                Проверки
-              </span>
+                Моя ВКР
+              </Link>
+              {base ? (
+                <>
+                  <NavLink className={shell.navItem} to={base + '/edit'}>
+                    Редактор
+                  </NavLink>
+                  <NavLink className={shell.navItem} to={base + '/reviews'}>
+                    Проверки
+                  </NavLink>
+                </>
+              ) : (
+                <>
+                  <span
+                    className={shell.unavailable}
+                    title="Доступно после назначения ВКР"
+                  >
+                    Редактор
+                  </span>
+                  <span
+                    className={shell.unavailable}
+                    title="Доступно после назначения ВКР"
+                  >
+                    Проверки
+                  </span>
+                </>
+              )}
+              <NavLink className={shell.navItem} to="/materials">
+                Материалы
+              </NavLink>
             </>
           )}
-          <NavLink className={shell.navItem} to="/materials">
-            Материалы
-          </NavLink>
         </nav>
         <div className={shell.identity}>
           <HeaderMenu
@@ -126,7 +160,11 @@ export function StudentHeader({
               <p>Лента событий пока не подключена.</p>
             </div>
             {base && <Link to={base + '/reviews'}>Посмотреть проверки</Link>}
-            <Link to="/profile/notifications">Настройки уведомлений</Link>
+            {supervisor ? (
+              <Link to="/checks">Перейти к проверкам</Link>
+            ) : (
+              <Link to="/profile/notifications">Настройки уведомлений</Link>
+            )}
           </HeaderMenu>
           <HeaderMenu
             key={'account' + pathname}
@@ -142,7 +180,12 @@ export function StudentHeader({
             <div className={s.account}>
               <strong>{user.full_name}</strong>
               <small>
-                {['Студент', user.academic_group].filter(Boolean).join(' · ')}
+                {[
+                  supervisor ? 'Научный руководитель' : 'Студент',
+                  user.academic_group,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </small>
               <small>{user.email}</small>
             </div>

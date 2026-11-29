@@ -384,3 +384,130 @@
     gap: 0.2rem 0.35rem;
   }
 }
+
+.editorBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding-inline: 0.3rem;
+  min-width: 0;
+}
+
+.outlineToggle[aria-expanded='true'] {
+  background: var(--mint);
+  color: var(--green-deep);
+}
+
+.editorBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.editorBody[data-outline='true'] {
+  grid-template-columns: minmax(10.8rem, 18%) minmax(0, 1fr);
+}
+
+.outline {
+  min-width: 0;
+  align-self: start;
+  max-height: min(62dvh, 38rem);
+  overflow: auto;
+  padding: 0.7rem 0.65rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+}
+
+.outline h2 {
+  color: var(--green-deep);
+  padding-inline: 0.45rem;
+  font-size: 0.94rem;
+}
+
+.outline p {
+  padding-inline: 0.45rem;
+  margin-block-end: 0.2rem;
+}
+
+.outline ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline button {
+  appearance: none;
+  width: 100%;
+  min-height: 2.75rem;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 0.35rem 0.35rem 0.35rem 0.45rem;
+  text-align: start;
+  color: var(--blue);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.outline button:hover,
+.outline button[aria-current] {
+  background: var(--blue-tint);
+  color: var(--blue-hover);
+}
+
+.ruler {
+  position: absolute;
+  inset: auto 0 calc(100% + 0.26rem);
+  height: 1.15rem;
+  overflow: hidden;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  font: 0.66rem/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler::after {
+  content: '';
+  position: absolute;
+  inset: 0.72rem 0 0;
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--muted) 0 1px,
+    transparent 1px 5mm
+  );
+}
+
+.rulerPrint {
+  position: absolute;
+  inset: 0 var(--margin-right) 0 var(--margin-left);
+  background: var(--mint);
+  border-inline: 1px solid var(--green);
+}
+
+.ruler span {
+  position: absolute;
+  inset-block-start: 0.11rem;
+  transform: translateX(-50%);
+}
+
+.ruler .rulerUnit {
+  inset-inline-start: 0.2rem;
+  transform: none;
+}
+
+@media (max-width: 850px) {
+  .editorBody[data-outline='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .outline {
+    max-height: 12rem;
+  }
+}

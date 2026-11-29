@@ -74,3 +74,21 @@
 .rows time {
   color: var(--muted);
 }
+
+.segments[data-compact='true'] {
+  flex-wrap: nowrap;
+  gap: 3px;
+  margin: 0 0 4px;
+}
+.segments[data-compact='true'] li {
+  position: relative;
+  flex: 1;
+  padding: 0;
+}
+.segments[data-compact='true'] li > * {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

@@ -1,0 +1,125 @@
+.dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.dashboard > div {
+  min-width: 0;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.stats a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  color: var(--ink);
+  text-decoration: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.stats a:hover {
+  border-color: var(--blue);
+}
+.stats strong {
+  font-size: var(--text-section);
+  color: var(--blue);
+}
+.scroll {
+  min-width: 0;
+  overflow: auto;
+  background: var(--surface);
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--text-base);
+}
+.scroll th,
+.scroll td {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 10px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.scroll th {
+  font-weight: 500;
+  color: var(--muted);
+  text-align: left;
+}
+.scroll td {
+  min-width: 74px;
+}
+.scroll td small {
+  display: block;
+  color: var(--muted);
+}
+.filters,
+.tabs {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.filters input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.filters select {
+  max-width: 100%;
+}
+.tabs {
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a {
+  padding: 12px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.tabs a[aria-current] {
+  color: var(--blue);
+  box-shadow: inset 0 -3px var(--green-500);
+}
+@media (max-width: 900px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .stats {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .stats a {
+    padding: 8px 14px;
+  }
+  .scroll table {
+    min-width: 540px;
+  }
+  .filters > * {
+    flex: 1 1 140px;
+  }
+  .tabs a {
+    padding: 10px 5px;
+  }
+}
+
+.studentRow {
+  position: relative;
+}
+.studentRow a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.studentRow:hover,
+.studentRow:focus-within {
+  background: var(--paper);
+}

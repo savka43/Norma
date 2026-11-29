@@ -1,11 +1,13 @@
 """Exercise the real student/supervisor flow using synthetic data."""
 
 import argparse
+import re
 import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
@@ -44,6 +46,171 @@ def upload(page: Page, source: Path) -> None:
     expect(page.get_by_text("Загружена версия", exact=False)).to_be_visible()
 
 
+def check_formatting(
+    page: Page, source: Path, directory: Path, pdf: bool, template: str
+) -> None:
+    work_url = page.url
+    base = work_url.split("/works/")[0]
+    thesis_id = urlparse(work_url).path.split("/")[-1]
+    path = f"{base}/api/v1"
+    current = page.request.get(f"{path}/theses/{thesis_id}/document").json()
+    document = f"{path}/documents/{current['id']}"
+    csrf = {"X-CSRF-Protection": "1"}
+
+    history = page.get_by_role("heading", name="История импорта DOCX").locator(
+        "xpath=ancestor::section"
+    )
+    history.get_by_text("Предупреждения (", exact=False).first.click()
+    expect(
+        history.get_by_text(
+            "Верхние колонтитулы остались в оригинале", exact=False
+        ).first
+    ).to_be_visible()
+    with page.expect_download() as original:
+        history.get_by_role("link", name="Скачать исходный DOCX").first.click()
+    assert original.value.path().read_bytes() == source.read_bytes()
+
+    # Seed a manual override that the semantic editing toolbar cannot create.
+    lease = page.request.post(f"{document}/edit-lease", headers=csrf)
+    assert lease.ok, lease.text()
+    headers = {**csrf, "X-Edit-Lease": lease.json()["lease_id"]}
+    current["content"]["root"]["children"][0]["indent"] = 1
+    saved = page.request.put(
+        document,
+        headers=headers,
+        data={
+            "content": current["content"],
+            "schema_version": current["schema_version"],
+            "template_version_id": current["template_version_id"],
+            "expected_revision": current["revision"],
+        },
+    )
+    assert saved.ok, saved.text()
+    snapshot = page.request.post(
+        f"{document}/versions",
+        headers=headers,
+        data={"expected_revision": saved.json()["revision"]},
+    )
+    assert snapshot.ok, snapshot.text()
+    previous = snapshot.json()
+    assert page.request.delete(f"{document}/edit-lease", headers=headers).ok
+
+    page.reload()
+    page.get_by_text("Проверка сохранённой версии", exact=True).click()
+    page.get_by_role("button", name="Проверить оформление").click()
+    expect(page.get_by_text("Блок 1. Ручной отступ")).to_be_visible()
+    page.get_by_text("Выбрать шаблон", exact=True).click()
+    page.get_by_label("Шаблон оформления").select_option(label=template)
+    page.get_by_label("Версия шаблона").select_option(label="Версия №2")
+    apply = page.get_by_role("button", name="Применить оформление")
+    expect(apply).to_be_disabled()
+    page.get_by_label("Применить выбранный шаблон", exact=False).check()
+    with page.expect_response(
+        lambda response: response.url.endswith("/apply-formatting")
+    ) as applied:
+        apply.click()
+    assert applied.value.ok, applied.value.text()
+    result = applied.value.json()
+    version = result["version"]
+    assert result["corrected_issues"] == 1
+    assert version["template_version_id"] != previous["template_version_id"]
+    unchanged = page.request.get(f"{path}/document-versions/{previous['id']}").json()
+    assert unchanged == previous
+    expect(page.get_by_text("Оформление применено.", exact=False)).to_be_visible()
+    page.screenshot(path=directory / "formatting-student.png", full_page=True)
+    viewport = page.viewport_size
+    assert viewport is not None
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.screenshot(path=directory / "formatting-student-mobile.png", full_page=True)
+    page.set_viewport_size(viewport)
+    page.get_by_role("link", name="Посмотреть в редакторе").click()
+    editor = page.get_by_role("textbox", name="Текст ВКР")
+    expect(editor).to_have_attribute("contenteditable", "true")
+    assert (
+        editor.evaluate(
+            "el => getComputedStyle(el).getPropertyValue('--sheet-width').trim()"
+        )
+        == "297mm"
+    )
+    assert (
+        editor.evaluate(
+            "el => getComputedStyle(el).getPropertyValue('--margin-left').trim()"
+        )
+        == "42mm"
+    )
+    assert (
+        editor.evaluate(
+            "el => getComputedStyle(el).getPropertyValue('--body-size').trim()"
+        )
+        == "17.5pt"
+    )
+    page.screenshot(path=directory / "formatting-editor.png", full_page=True)
+    with page.expect_response(
+        lambda response: (
+            response.url.endswith("/edit-lease") and response.request.method == "DELETE"
+        )
+    ) as released:
+        page.get_by_role("link", name="К работе").click()
+    assert released.value.status == 204
+
+    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    for item, orientation in [(previous, "portrait"), (version, "landscape")]:
+        page.goto(f"{work_url}/versions/{item['id']}")
+        exports = f"{path}/document-versions/{item['id']}/exports"
+        with page.expect_response(exports) as response, page.expect_download() as docx:
+            page.get_by_role("button", name="Скачать DOCX", exact=True).click()
+        assert (
+            response.value.headers["x-template-version"] == item["template_version_id"]
+        )
+        with ZipFile(docx.value.path()) as package:
+            root = ElementTree.fromstring(package.read("word/document.xml"))
+            size = root.find(f".//{namespace}pgSz")
+            assert (
+                size is not None
+                and size.get(f"{namespace}orient", "portrait") == orientation
+            )
+            styles = ElementTree.fromstring(package.read("word/styles.xml"))
+            normal = styles.find(f"./{namespace}style[@{namespace}styleId='Normal']")
+            assert normal is not None
+            font_size = normal.find(f"./{namespace}rPr/{namespace}sz")
+            assert font_size is not None
+            assert font_size.get(f"{namespace}val") == (
+                "35" if orientation == "landscape" else "28"
+            )
+            if orientation == "landscape":
+                margins = root.find(f".//{namespace}pgMar")
+                assert margins is not None
+                assert int(margins.get(f"{namespace}left", "0")) == round(
+                    42 * 1440 / 25.4
+                )
+        if pdf:
+            with (
+                page.expect_response(exports, timeout=90_000) as response,
+                page.expect_download(timeout=90_000) as exported_pdf,
+            ):
+                page.get_by_role("button", name="Скачать PDF", exact=True).click()
+            assert (
+                response.value.headers["x-template-version"]
+                == item["template_version_id"]
+            )
+            pdf_path = directory / f"formatting-{orientation}.pdf"
+            exported_pdf.value.save_as(pdf_path)
+            content = pdf_path.read_bytes()
+            assert content.startswith(b"%PDF")
+            media_box = re.search(
+                rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", content
+            )
+            assert media_box is not None
+            assert (float(media_box[1]) > float(media_box[2])) == (
+                orientation == "landscape"
+            )
+    page.goto(work_url)
+    print(
+        "Template publication and application, A4, import warnings, sources and pinned exports verified"
+    )
+
+
 def place_caret_at_end(block: Locator) -> None:
     block.evaluate("""node => {
         node.closest('[contenteditable]').focus();
@@ -79,11 +246,19 @@ def check_editor(page: Page, base: str, directory: Path) -> None:
     expect(position).to_have_text("Лист 1 из 1")
     expect(root.locator("table")).to_be_visible()
     expect(root.locator("img").first).to_be_visible()
+    outline = page.get_by_role("complementary", name="Оглавление")
+    chapter = outline.get_by_role("button", name="Синтетическая ВКР", exact=True)
+    chapter.click()
+    expect(chapter).to_have_attribute("aria-current", "location")
 
     section_text = "Экспериментальный абзац. " * 150
     place_caret_at_end(root.locator(":scope > p").last)
-    page.keyboard.press("Enter")
-    page.keyboard.insert_text(section_text)
+    with page.expect_response(
+        lambda response: response.url == path and response.request.method == "PUT"
+    ) as first_save:
+        page.keyboard.press("Enter")
+        page.keyboard.insert_text(section_text)
+    assert first_save.value.ok, first_save.value.text()
     paragraph = root.locator(":scope > p").last
     expect(paragraph).to_contain_text("Экспериментальный абзац.")
     expect(position).not_to_have_text("Лист 1 из 1")
@@ -247,6 +422,7 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
     thesis = f"Синтетический календарь {suffix}"
     stage = "Описание механизма"
     remark = "Уточните, как сравнивались лотки."
+    template = f"Оформление ВКР {suffix}" if args.formatting else "ГОСТ 7.32-2017"
     first_doc, second_doc = directory / "draft.docx", directory / "fixed.docx"
     synthetic_docx(first_doc, DEMO_TEXT)
     synthetic_docx(second_doc, f"{DEMO_TEXT} Исправление: измерения сделаны линейкой.")
@@ -305,6 +481,12 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
     supervisor_ctx = browser.new_context()
     supervisor = supervisor_ctx.new_page()
     login(supervisor, args.base, args.supervisor, password)
+    expect(supervisor).to_have_url(f"{args.base}/dashboard")
+    supervisor_nav = supervisor.get_by_role("navigation", name="Кабинет руководителя")
+    for tab in ("Главная", "Студенты", "Проверки", "Материалы"):
+        expect(supervisor_nav.get_by_role("link", name=tab, exact=True)).to_be_visible()
+    supervisor_nav.get_by_role("link", name="Студенты").click()
+    supervisor.get_by_role("link", name="Добавить студента").click()
     supervisor.get_by_label("Название группы").fill(group)
     supervisor.get_by_role("button", name="Создать группу", exact=True).click()
     expect(supervisor.get_by_role("heading", name=group)).to_be_visible()
@@ -324,55 +506,151 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
     supervisor.get_by_role("button", name="Добавить этап").click()
     expect(supervisor.get_by_role("heading", name=stage, exact=False)).to_be_visible()
     supervisor.get_by_role("button", name="Изменить этап").click()
-    edit = supervisor.get_by_role("listitem").filter(has_text=stage).first
+    edit = supervisor.get_by_role("listitem").filter(
+        has=supervisor.get_by_label("Название этапа", exact=True)
+    )
     edit.get_by_label("Название этапа").fill(f"{stage} ВКР")
     edit.get_by_role("button", name="Сохранить этап").click()
     expect(
         supervisor.get_by_role("heading", name=f"{stage} ВКР", exact=False)
     ).to_be_visible()
-    supervisor.get_by_role("link", name="Шаблоны").click()
+    supervisor.get_by_role("link", name="Материалы").click()
+    supervisor.get_by_label("Название шаблона").fill(template)
     supervisor.get_by_role("button", name="Добавить шаблон").click()
     expect(
-        supervisor.get_by_text("Шаблон доступен студентам вашей группы.")
+        supervisor.get_by_text("Версия №1 доступна студентам вашей группы.")
     ).to_be_visible()
+    if args.formatting:
+        supervisor.get_by_label("Ориентация листа A4").select_option("landscape")
+        supervisor.get_by_label("Левое поле, мм").fill("42")
+        supervisor.get_by_text("Основной текст", exact=True).click()
+        supervisor.get_by_role("group", name="Основной текст").get_by_label(
+            "Размер шрифта, пт"
+        ).fill("17.5")
+        supervisor.screenshot(
+            path=directory / "formatting-supervisor.png", full_page=True
+        )
+        supervisor.get_by_role("button", name="Сохранить новую версию").click()
+        expect(
+            supervisor.get_by_text("Версия №2 доступна студентам вашей группы.")
+        ).to_be_visible()
 
     user.get_by_role("button", name="Проверить назначение").click()
     expect(user).to_have_url(work_url)
-    user.get_by_label("Шаблон оформления").select_option(label="ГОСТ 7.32-2017")
+    user.goto(args.base)
+    expect(user).to_have_url(work_url)
+    expect(user.get_by_role("heading", name=thesis, exact=True)).to_be_visible()
+    expect(user.get_by_role("navigation", name="Кабинет студента")).to_be_visible()
+    user.get_by_label("Шаблон оформления").select_option(label=template)
+    if args.formatting:
+        user.get_by_label("Версия шаблона").select_option(label="Версия №1")
     user.get_by_role("button", name="Создать документ").click()
     upload(user, first_doc)
     if args.editor:
         check_editor(user, args.base, directory)
         upload(user, first_doc)
+    if args.formatting:
+        check_formatting(user, first_doc, directory, args.pdf, template)
     user.get_by_role("button", name="Отправить на проверку").click()
     expect(
         user.locator("li[data-status]").get_by_text("На проверке", exact=True)
     ).to_be_visible()
     user.screenshot(path=directory / "student.png", full_page=True)
 
-    supervisor.goto(work_url)
-    supervisor.get_by_role("link", name="Открыть проверку").click()
-    initial_url = supervisor.url
-    expect(supervisor.get_by_text(DEMO_TEXT, exact=True)).to_be_visible()
-    supervisor.get_by_text("Написать замечание", exact=True).click()
-    supervisor.get_by_label("Абзац или элемент").select_option(
-        label=f"10. {DEMO_TEXT[:90]}"
+    supervisor.goto(f"{args.base}/dashboard")
+    expect(supervisor.get_by_role("link", name="Проверить").first).to_be_visible()
+    supervisor.screenshot(path=directory / "supervisor-home.png", full_page=True)
+    supervisor.get_by_role("link", name="Все студенты").click()
+    supervisor.get_by_label("Поиск студентов").fill(suffix)
+    row = supervisor.get_by_role("row").filter(has_text=thesis)
+    expect(row).to_be_visible()
+    supervisor.set_viewport_size({"width": 390, "height": 844})
+    assert supervisor.evaluate("document.documentElement.scrollWidth === innerWidth")
+    supervisor.screenshot(
+        path=directory / "supervisor-students-mobile.png", full_page=True
     )
-    supervisor.get_by_role("button", name="Выделить весь фрагмент").click()
+    supervisor.set_viewport_size({"width": 1440, "height": 900})
+    supervisor.screenshot(path=directory / "supervisor-students.png", full_page=True)
+    row.get_by_role("link").click()
+    expect(supervisor).to_have_url(work_url)
+    supervisor.get_by_role("navigation", name="Кабинет руководителя").get_by_role(
+        "link", name="Проверки"
+    ).click()
+    work_path = urlparse(work_url).path
+    queue_link = supervisor.locator(f'a[href^="{work_path}/versions/"]').filter(
+        has_text="Проверить"
+    )
+    expect(queue_link).to_be_visible()
+    supervisor.screenshot(path=directory / "supervisor-queue.png", full_page=True)
+    queue_link.click()
+    supervisor.get_by_role("link", name="К проверкам").click()
+    queue_link.click()
+    initial_url = supervisor.url
+    excerpt = supervisor.get_by_text(DEMO_TEXT, exact=True)
+    expect(excerpt).to_be_visible()
+    phrase_start = DEMO_TEXT.index("лаборатории")
+    phrase_end = phrase_start + len("лаборатории")
+
+    def select_quote() -> None:
+        excerpt.evaluate(
+            """(node, [start, end]) => {
+            const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode();
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, end);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+        }""",
+            [phrase_start, phrase_end],
+        )
+
+    select_quote()
+    supervisor.get_by_role("button", name="Замечание к выделению").click()
+    expect(supervisor.get_by_label("Текст замечания")).to_be_focused()
+    supervisor.get_by_role("button", name="Отмена").click()
+    expect(supervisor.get_by_label("Текст замечания")).to_be_hidden()
+    select_quote()
+    supervisor.get_by_role("button", name="Замечание к выделению").click()
     supervisor.get_by_label("Текст замечания").fill(remark)
     supervisor.get_by_role("button", name="Оставить замечание").click()
     expect(supervisor.get_by_text(remark, exact=True)).to_be_visible()
+    expect(supervisor.get_by_text("лаборатории", exact=True).first).to_be_visible()
     assert supervisor.evaluate("document.documentElement.scrollWidth === innerWidth")
+    supervisor.wait_for_function("""() => [...(CSS.highlights.get('review-quotes') ?? [])]
+      .some(range => range.toString() === 'лаборатории')""")
     supervisor.screenshot(path=directory / "review.png", full_page=True)
-    supervisor.get_by_role("button", name="Вернуть на доработку").click()
+    supervisor.set_viewport_size({"width": 390, "height": 844})
+    assert supervisor.evaluate("document.documentElement.scrollWidth === innerWidth")
+    supervisor.screenshot(
+        path=directory / "supervisor-review-mobile.png", full_page=True
+    )
+    supervisor.set_viewport_size({"width": 1440, "height": 900})
+    supervisor.get_by_role("button", name="Завершить проверку").click()
+    supervisor.get_by_role("dialog").get_by_role("button", name="Отмена").click()
+    expect(supervisor.get_by_role("dialog")).to_have_count(0)
+    supervisor.get_by_role("button", name="Завершить проверку").click()
+    supervisor.get_by_role("button", name="Отправить на доработку").click()
+    expect(supervisor).to_have_url(f"{args.base}/checks")
+    expect(queue_link).to_have_count(0)
+    supervisor.get_by_role("link", name="На доработке", exact=True).click()
+    returned = supervisor.locator(f'a[href^="{work_path}/versions/"]')
+    expect(returned).to_be_visible()
+    supervisor.screenshot(path=directory / "supervisor-revisions.png", full_page=True)
+    supervisor.get_by_role("link", name="История", exact=True).click()
+    returned.click()
+    expect(supervisor).to_have_url(initial_url)
     expect(
-        supervisor.locator("li[data-status]").get_by_text("Нужны правки", exact=True)
+        supervisor.locator("header").get_by_text("Требуются правки", exact=False)
     ).to_be_visible()
+    expect(supervisor.get_by_role("button", name="Завершить проверку")).to_have_count(0)
+    expect(supervisor.get_by_text("Написать замечание", exact=True)).to_have_count(0)
 
     user.reload()
     user.get_by_role("link", name="Открыть отправленную версию").click()
     expect(user.get_by_text(remark, exact=True)).to_be_visible()
     user.get_by_role("button", name="К цитате в версии").click()
+    expect(user.locator("mark").get_by_text("лаборатории", exact=True)).to_be_visible()
     user.get_by_role("button", name="Отметить исправленным").click()
     expect(user.get_by_text(remark, exact=True)).to_have_count(0)
     user.get_by_label("Показать закрытые").check()
@@ -389,6 +667,17 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
     thesis_id = urlparse(work_url).path.split("/")[-1]
     initial_id = urlparse(initial_url).path.split("/")[-1]
     final_id = urlparse(final_url).path.split("/")[-1]
+    user.get_by_role("button", name="Сравнить версии").click()
+    user.get_by_label("Исходная версия").select_option(value=initial_id)
+    changes = user.get_by_role("list", name="Изменения текста по блокам")
+    expect(changes.locator("ins").filter(has_text="Исправление")).to_be_visible()
+    user.screenshot(path=directory / "comparison.png", full_page=True)
+    original_size = user.viewport_size
+    assert original_size is not None
+    user.set_viewport_size({"width": 390, "height": 844})
+    assert user.evaluate("document.documentElement.scrollWidth === innerWidth")
+    user.screenshot(path=directory / "comparison-mobile.png", full_page=True)
+    user.set_viewport_size(original_size)
     document = user.request.get(f"{args.base}/api/v1/theses/{thesis_id}/document")
     assert document.ok
     comparison = user.request.get(
@@ -420,14 +709,25 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
     expect(
         supervisor.get_by_text("Исправление: измерения", exact=False)
     ).to_be_visible()
-    supervisor.get_by_role("button", name="Подтвердить этап").click()
+    supervisor.get_by_role("button", name="Завершить проверку").click()
+    supervisor.get_by_role("button", name="Зачесть раздел").click()
     expect(supervisor.get_by_text("Подтверждён", exact=True)).to_be_visible()
-    expect(supervisor.get_by_role("progressbar")).to_have_attribute("value", "100")
+    expect(supervisor.get_by_role("list", name="План ВКР")).to_contain_text("Завершён")
+    supervisor.goto(f"{args.base}/checks?tab=history")
+    expect(supervisor.locator(f'a[href^="{work_path}/versions/"]')).to_have_count(2)
+    supervisor.screenshot(path=directory / "supervisor-history.png", full_page=True)
     supervisor.goto(initial_url)
     expect(supervisor.get_by_text(DEMO_TEXT, exact=True)).to_be_visible()
     expect(supervisor.get_by_text("Исправление: измерения", exact=False)).to_have_count(
         0
     )
+    supervisor.get_by_role("button", name="Сравнить версии").click()
+    supervisor.get_by_label("Исходная версия").select_option(value=final_id)
+    expect(
+        supervisor.get_by_role("list", name="Изменения текста по блокам")
+        .locator("del")
+        .filter(has_text="Исправление")
+    ).to_be_visible()
 
     if args.live_plagiarism:
         user.get_by_label(
@@ -464,6 +764,10 @@ def accept(browser: Browser, args: argparse.Namespace, directory: Path) -> None:
 
     user.goto(work_url)
     expect(user.get_by_text("Подтверждён", exact=True)).to_be_visible()
+    user.get_by_role("combobox", name="Статус этапов").select_option("in_review")
+    expect(user.get_by_text("Этапов с выбранным статусом пока нет.")).to_be_visible()
+    user.get_by_role("combobox", name="Статус этапов").select_option("completed")
+    expect(user.get_by_text("Подтверждён", exact=True)).to_be_visible()
     user.set_viewport_size({"width": 390, "height": 844})
     expect(user.get_by_role("heading", name=thesis)).to_be_visible()
     assert user.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -490,6 +794,7 @@ def main() -> None:
     parser.add_argument("--live-plagiarism", action="store_true")
     parser.add_argument("--pdf", action="store_true")
     parser.add_argument("--editor", action="store_true")
+    parser.add_argument("--formatting", action="store_true")
     args = parser.parse_args()
     directory = args.output or Path(tempfile.mkdtemp(prefix="norma-cabinets-"))
     directory.mkdir(parents=True, exist_ok=True)

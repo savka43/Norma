@@ -9,9 +9,6 @@ import type {
   GroupProgress,
   Page,
   Student,
-  Template,
-  TemplateCreated,
-  TemplateParameters,
   Thesis,
 } from '../../shared/api/types'
 import {
@@ -25,6 +22,7 @@ import {
 } from '../../shared/ui/Ui'
 import w from '../../shared/ui/Workspace.module.css'
 import { Progress } from '../theses/ThesisList'
+import styles from './Groups.module.css'
 
 const limit = 25
 
@@ -50,25 +48,28 @@ export function Groups() {
   return (
     <div className={w.page}>
       <header className={w.heading}>
-        <div>
-          <p>Кабинет руководителя</p>
-          <h1>Группы</h1>
-        </div>
+        <h1>Группы</h1>
       </header>
       <div className={w.columns}>
-        <Panel title="Мои группы">
+        <section aria-label="Мои группы">
           <ErrorNotice error={groups.error} />
           {groups.isPending && <Notice>Загружаем группы…</Notice>}
           {groups.data && (
             <>
-              {!groups.data.items.length && <p>На этой странице нет групп.</p>}
+              {!groups.data.items.length && (
+                <p>
+                  {offset
+                    ? 'На этой странице нет групп.'
+                    : 'Создайте группу, чтобы добавить студентов и назначить им темы ВКР.'}
+                </p>
+              )}
               <ul className={w.list}>
                 {groups.data.items.map((group) => (
-                  <li key={group.id}>
+                  <li key={group.id} className={styles.groupRow}>
                     <Link to={`/groups/${group.id}`}>{group.name}</Link>
-                    <p className={w.muted}>
+                    <span>
                       {group.academic_year} / {group.academic_year + 1}
-                    </p>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -80,7 +81,7 @@ export function Groups() {
               />
             </>
           )}
-        </Panel>
+        </section>
         <Panel title="Создать группу">
           <form
             className={w.form}
@@ -138,8 +139,7 @@ function FindStudent({ groupId }: { groupId: string }) {
         method: 'POST',
         json: { student_id },
       }),
-    onSuccess: () =>
-      invalidatePaths(client, '/students', `/supervisor-groups/${groupId}`),
+    onSuccess: () => invalidatePaths(client, '/students', '/supervisor-groups'),
   })
   const form = useForm({
     defaultValues: { query: '' },
@@ -377,97 +377,6 @@ function GroupDetail({ groupId }: { groupId: string }) {
           <FindStudent groupId={groupId} />
         </div>
       )}
-    </div>
-  )
-}
-
-export function Templates() {
-  const [offset, setOffset] = useState(0)
-  const templates = useApi<Page<Template>>(
-    `/formatting-templates?limit=${limit}&offset=${offset}`,
-  )
-  const preset = useApi<TemplateParameters>(
-    '/formatting-presets/gost-7-32-2017',
-  )
-  const client = useQueryClient()
-  const create = useMutation({
-    mutationFn: (name: string) =>
-      send<TemplateCreated>('/formatting-templates', {
-        method: 'POST',
-        json: { name, parameters: preset.data },
-      }),
-    onSuccess: () => invalidatePaths(client, '/formatting-templates'),
-  })
-  const form = useForm({
-    defaultValues: { name: 'ГОСТ 7.32-2017' },
-    onSubmit: ({ value }) =>
-      create.mutateAsync(value.name).catch(() => undefined),
-  })
-  return (
-    <div className={w.page}>
-      <header className={w.heading}>
-        <div>
-          <p>Кабинет руководителя</p>
-          <h1>Шаблоны</h1>
-        </div>
-      </header>
-      <div className={w.columns}>
-        <Panel title="Доступные студентам">
-          <ErrorNotice error={templates.error} />
-          {templates.isPending && <Notice>Загружаем шаблоны…</Notice>}
-          {templates.data && (
-            <>
-              {!templates.data.items.length && (
-                <p>На этой странице нет шаблонов.</p>
-              )}
-              <ul className={w.list}>
-                {templates.data.items.map((template) => (
-                  <li key={template.id}>
-                    {template.name}{' '}
-                    <small className={w.muted}>
-                      Версия {template.latest_version}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-              <Pager
-                offset={offset}
-                limit={limit}
-                size={templates.data.items.length}
-                onChange={setOffset}
-              />
-            </>
-          )}
-        </Panel>
-        <Panel title="Добавить шаблон по ГОСТ">
-          <form
-            className={w.form}
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (preset.data) void form.handleSubmit()
-            }}
-          >
-            <form.Field name="name">
-              {(field) => (
-                <Field
-                  label="Название шаблона"
-                  required
-                  maxLength={255}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                />
-              )}
-            </form.Field>
-            <ErrorNotice error={preset.error ?? create.error} />
-            {create.isSuccess && (
-              <Notice>Шаблон доступен студентам вашей группы.</Notice>
-            )}
-            <Button type="submit" disabled={!preset.data || create.isPending}>
-              Добавить шаблон
-            </Button>
-          </form>
-        </Panel>
-      </div>
     </div>
   )
 }

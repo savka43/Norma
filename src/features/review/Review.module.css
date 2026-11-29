@@ -64,3 +64,169 @@
 .action {
   margin-top: 1rem;
 }
+
+.reviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 34%);
+  align-items: start;
+  gap: 1rem;
+}
+
+.switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.switcher button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.switcher button[aria-pressed='true'] {
+  color: var(--green-deep);
+  border-bottom-color: var(--green);
+  background: var(--mint);
+}
+
+.selectionBar,
+.diffCount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+  min-height: 2.75rem;
+  margin-bottom: 0.65rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.selectionBar button {
+  margin-inline-start: auto;
+}
+
+.snapshot p[data-review-block] {
+  scroll-margin-block: 0.8rem;
+}
+
+.inlineObject {
+  font-size: 0;
+}
+
+.inlineObject::after {
+  content: '[Изображение]';
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.compose {
+  margin-top: 0.65rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.4rem;
+}
+
+.diffCount strong {
+  color: var(--green-deep);
+}
+
+.diffList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+}
+
+.diffList > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.diffList > li > strong {
+  display: block;
+  padding: 0.55rem 0.75rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.diffBefore,
+.diffAfter {
+  display: grid;
+  grid-template-columns: 3.1rem minmax(0, 1fr);
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+}
+
+.diffBefore {
+  color: var(--ink);
+  background: var(--color-diff-old);
+  border-inline-start: 3px solid var(--danger);
+}
+
+.diffAfter {
+  color: var(--ink);
+  background: var(--color-diff-new);
+  border-inline-start: 3px solid var(--green);
+}
+
+.diffBefore > span,
+.diffAfter > span {
+  font-size: 0.84rem;
+  font-weight: 660;
+}
+
+.diffList li[data-change='changed'] :is(.diffBefore, .diffAfter) {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.diffList p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.diffList del {
+  text-decoration: none;
+  background: var(--color-diff-old);
+}
+
+.diffList ins {
+  background: var(--color-diff-new);
+  text-decoration: none;
+}
+
+.structuralChange {
+  padding: 0.55rem 0.75rem;
+}
+
+.structuralChange small {
+  color: var(--muted);
+}
+
+@media (max-width: 880px) {
+  .reviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.reviewPaper {
+  min-width: 0;
+}
+.reviewPaper ::highlight(review-quotes) {
+  background: var(--color-comment);
+}
+.decision {
+  max-width: min(32rem, 94vw);
+  border: 1px solid var(--line-strong);
+  padding: 24px;
+  color: var(--ink);
+}
+.decision::backdrop {
+  background: #102f4266;
+}

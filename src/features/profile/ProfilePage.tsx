@@ -45,8 +45,16 @@ export function ProfilePage({ user }: { user: User }) {
               {[
                 ['ФИО', user.full_name],
                 ['Электронная почта', user.email],
-                ['Учебная группа', user.academic_group ?? 'Не указана'],
-                ['Роль', 'Студент'],
+                ...(user.role === 'student'
+                  ? [
+                      ['Учебная группа', user.academic_group ?? 'Не указана'],
+                      ['Роль', 'Студент'],
+                    ]
+                  : [
+                      ['Кафедра', user.department ?? 'Не указана'],
+                      ['Должность', user.position ?? 'Не указана'],
+                      ['Роль', 'Научный руководитель'],
+                    ]),
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>

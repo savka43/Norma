@@ -26,9 +26,13 @@ import w from '../../shared/ui/Workspace.module.css'
 import { DocumentPanel, VersionList } from './DocumentPanel'
 import { getDocument, withLease } from './documents'
 import { ImportHistory } from './ImportHistory'
-import { StudentOverview } from './StudentOverview'
+import { useMembers } from '../supervisor/data'
+import {
+  RecentRemarks,
+  StageSegments,
+  StudentOverview,
+} from './StudentOverview'
 import dashboard from './StudentOverview.module.css'
-import { Progress } from './ThesisList'
 import styles from './ThesisPage.module.css'
 
 const statuses = {
@@ -194,7 +198,7 @@ function History({ stage, open }: { stage: Stage; open: boolean }) {
                 {event.reason && <p>{event.reason}</p>}
                 {event.version_id && (
                   <Link
-                    to={`/works/${stage.thesis_id}/versions/${event.version_id}`}
+                    to={`/works/${stage.thesis_id}/versions/${event.version_id}?stage=${stage.id}`}
                   >
                     Версия события
                   </Link>
@@ -390,6 +394,8 @@ function ThesisDetail({
   const plan = useApi<StagePlan>(`/theses/${thesisId}/stages`, !!thesis.data)
   const doc = useDocument(thesisId, !!thesis.data)
   const student = role === 'student'
+  const roster = useMembers(!student)
+  const member = roster.data?.find((m) => m.thesis?.id === thesisId)
   const [stageFilter, setStageFilter] = useState<Stage['status'] | ''>('')
   const stages = plan.data?.items
   const filteredStages = stages?.filter(
@@ -411,7 +417,13 @@ function ThesisDetail({
         ) : (
           <header className={w.heading}>
             <div>
-              {!student && <Link to="/works">Выпускные работы</Link>}
+              {!student && <Link to="/works">Все студенты</Link>}
+              {member && (
+                <p>
+                  {member.student.full_name} · {member.student.academic_group} ·{' '}
+                  {member.group.academic_year}–{member.group.academic_year + 1}
+                </p>
+              )}
               <h1>
                 {thesis.data?.title ??
                   (student ? 'Выпускная работа' : 'Работа студента')}
@@ -436,7 +448,7 @@ function ThesisDetail({
                 </div>
               )}
             </div>
-            {thesis.data && <Progress thesis={thesis.data} />}
+            {stages?.length ? <StageSegments stages={stages} /> : null}
           </header>
         )}
         <ErrorNotice error={thesis.error} />
@@ -518,6 +530,9 @@ function ThesisDetail({
             </div>
             {!reviews && (
               <div id={student ? 'document' : undefined} className={w.stack}>
+                {!student && stages && (
+                  <RecentRemarks stages={stages} thesisId={thesisId} />
+                )}
                 <ErrorNotice error={doc.error} />
                 {doc.isPending && <Notice>Загружаем документ…</Notice>}
                 {doc.data !== undefined && (

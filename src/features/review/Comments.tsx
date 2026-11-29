@@ -1,12 +1,13 @@
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { send } from '../../shared/api/client'
 import { invalidatePaths, useApi } from '../../shared/api/queries'
 import type {
   Comment,
   CommentAnchor,
   Page,
+  User,
   Version,
 } from '../../shared/api/types'
 import {
@@ -19,23 +20,42 @@ import {
   Panel,
 } from '../../shared/ui/Ui'
 import w from '../../shared/ui/Workspace.module.css'
-import type { TextBlock } from './snapshot'
+import type { ReviewQuote, TextBlock } from './snapshot'
 import styles from './Review.module.css'
 
 function ComposeComment({
   path,
   blocks,
   onCreated,
+  inlineQuote,
+  clearQuote,
 }: {
   path: string
   blocks: TextBlock[]
   onCreated: () => void
+  inlineQuote: ReviewQuote | null
+  clearQuote: () => void
 }) {
+  const details = useRef<HTMLDetailsElement>(null)
+  const body = useRef<HTMLTextAreaElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const [selected, setSelected] = useState(blocks[0]?.id ?? '')
   const [selection, setSelection] = useState({ start: 0, end: 0 })
   const block = blocks.find((item) => item.id === selected)
-  const quote = block?.text.slice(selection.start, selection.end) ?? ''
+  const quote =
+    inlineQuote?.text ?? block?.text.slice(selection.start, selection.end) ?? ''
+  const anchor =
+    inlineQuote?.anchor ??
+    (block && {
+      block_id: block.id,
+      offset_start: selection.start,
+      offset_end: selection.end,
+    })
+  useEffect(() => {
+    if (!inlineQuote || !details.current) return
+    details.current.open = true
+    body.current?.focus()
+  }, [inlineQuote])
   const client = useQueryClient()
   const create = useMutation({
     mutationFn: ({
@@ -49,6 +69,7 @@ function ComposeComment({
     }) =>
       send<Comment>(path, { method: 'POST', json: { body, anchor, quote } }),
     onSuccess: async () => {
+      if (details.current) details.current.open = false
       onCreated()
       await invalidatePaths(client, path)
     },
@@ -56,18 +77,15 @@ function ComposeComment({
   const form = useForm({
     defaultValues: { body: '' },
     onSubmit: async ({ value, formApi }) => {
-      if (!block || !quote || quote.length > 10000) return
+      if (!anchor || !quote || quote.length > 10000) return
       try {
         await create.mutateAsync({
           ...value,
           quote,
-          anchor: {
-            block_id: block.id,
-            offset_start: selection.start,
-            offset_end: selection.end,
-          },
+          anchor,
         })
         formApi.reset()
+        clearQuote()
       } catch {
         // Preserve the remark for correction.
       }
@@ -76,7 +94,7 @@ function ComposeComment({
   if (!blocks.length)
     return <p>В версии нет текста, к которому можно привязать замечание.</p>
   return (
-    <details>
+    <details ref={details} className={styles.compose}>
       <summary className={w.toggle}>Написать замечание</summary>
       <form
         className={w.form}
@@ -85,50 +103,63 @@ function ComposeComment({
           void form.handleSubmit()
         }}
       >
-        <label className={w.label}>
-          Абзац или элемент
-          <select
-            value={selected}
-            onChange={(event) => {
-              setSelected(event.target.value)
-              setSelection({ start: 0, end: 0 })
-            }}
-          >
-            {blocks.map((item, index) => (
-              <option key={item.id} value={item.id}>
-                {index + 1}. {item.text.slice(0, 90)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={w.label}>
-          Выделите фрагмент для замечания
-          <textarea
-            ref={textarea}
-            readOnly
-            rows={4}
-            value={block?.text ?? ''}
-            onSelect={(event) =>
-              setSelection({
-                start: event.currentTarget.selectionStart,
-                end: event.currentTarget.selectionEnd,
-              })
-            }
-          />
-        </label>
-        <div>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              if (!textarea.current || !block) return
-              textarea.current.focus()
-              textarea.current.select()
-              setSelection({ start: 0, end: block.text.length })
-            }}
-          >
-            Выделить весь фрагмент
-          </Button>
-        </div>
+        {inlineQuote ? (
+          <div>
+            <blockquote className={styles.excerpt}>
+              {quote.replaceAll('\ufffc', '[Изображение]')}
+            </blockquote>
+            <Button variant="quiet" onClick={clearQuote}>
+              Выбрать другой фрагмент
+            </Button>
+          </div>
+        ) : (
+          <>
+            <label className={w.label}>
+              Абзац или элемент
+              <select
+                value={selected}
+                onChange={(event) => {
+                  setSelected(event.target.value)
+                  setSelection({ start: 0, end: 0 })
+                }}
+              >
+                {blocks.map((item, index) => (
+                  <option key={item.id} value={item.id}>
+                    {index + 1}. {item.text.slice(0, 90)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={w.label}>
+              Выделите фрагмент для замечания
+              <textarea
+                ref={textarea}
+                readOnly
+                rows={4}
+                value={block?.text ?? ''}
+                onSelect={(event) =>
+                  setSelection({
+                    start: event.currentTarget.selectionStart,
+                    end: event.currentTarget.selectionEnd,
+                  })
+                }
+              />
+            </label>
+            <div>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (!textarea.current || !block) return
+                  textarea.current.focus()
+                  textarea.current.select()
+                  setSelection({ start: 0, end: block.text.length })
+                }}
+              >
+                Выделить весь фрагмент
+              </Button>
+            </div>
+          </>
+        )}
         {quote.length > 10000 && (
           <Notice error>Выберите фрагмент короче 10 000 символов.</Notice>
         )}
@@ -137,6 +168,7 @@ function ComposeComment({
             <label className={w.label}>
               Текст замечания
               <textarea
+                ref={body}
                 rows={3}
                 required
                 maxLength={10000}
@@ -153,6 +185,17 @@ function ComposeComment({
         >
           Оставить замечание
         </Button>
+        <Button
+          variant="quiet"
+          disabled={create.isPending}
+          onClick={() => {
+            clearQuote()
+            form.reset()
+            if (details.current) details.current.open = false
+          }}
+        >
+          Отмена
+        </Button>
       </form>
     </details>
   )
@@ -161,14 +204,23 @@ function ComposeComment({
 export function Comments({
   version,
   supervisor,
+  readOnly = false,
+  onVisible,
   blocks,
   onJump,
+  inlineQuote,
+  clearQuote,
 }: {
   version: Version
+  onVisible?: (comments: Comment[]) => void
+  readOnly?: boolean
   supervisor: boolean
   blocks: TextBlock[]
-  onJump: (blockId: string) => void
+  onJump: (anchor: CommentAnchor) => void
+  inlineQuote: ReviewQuote | null
+  clearQuote: () => void
 }) {
+  const session = useApi<User>('/auth/me')
   const path = `/document-versions/${version.id}/comments`
   const [offset, setOffset] = useState(0)
   const [all, setAll] = useState(false)
@@ -178,6 +230,9 @@ export function Comments({
     `${path}?include_detached=true&include_resolved=${all}&limit=${limit}&offset=${offset}`,
   )
   const client = useQueryClient()
+  useEffect(() => {
+    onVisible?.(comments.data?.items ?? [])
+  }, [comments.data, onVisible])
   const resolve = useMutation({
     mutationFn: (comment: Comment) =>
       send(`/comments/${comment.id}`, {
@@ -216,9 +271,14 @@ export function Comments({
           )}
           <ul className={w.list}>
             {comments.data.items.map((comment) => (
-              <li key={comment.id}>
+              <li key={comment.id} id={'remark-' + comment.id} tabIndex={-1}>
                 <div className={w.row}>
-                  <small>{date(comment.created_at)}</small>
+                  <small>
+                    {session.data?.id === comment.author_id
+                      ? session.data.full_name
+                      : 'Научный руководитель'}{' '}
+                    · {date(comment.created_at)}
+                  </small>
                   <Chip
                     tone={comment.status === 'resolved' ? 'green' : 'orange'}
                   >
@@ -226,17 +286,22 @@ export function Comments({
                   </Chip>
                 </div>
                 <blockquote className={styles.excerpt}>
-                  {comment.quote}
+                  {comment.quote.replaceAll('\ufffc', '[Изображение]')}
                 </blockquote>
                 <p className={styles.body}>{comment.body}</p>
+                {comment.is_detached && (
+                  <small className={w.muted}>
+                    Фрагмент не найден в рабочем тексте.
+                  </small>
+                )}
                 <div className={w.actions}>
                   <Button
                     variant="quiet"
-                    onClick={() => onJump(comment.anchor.block_id)}
+                    onClick={() => onJump(comment.anchor)}
                   >
                     К цитате в версии
                   </Button>
-                  {comment.status === 'open' && (
+                  {!readOnly && comment.status === 'open' && (
                     <Button
                       variant="secondary"
                       disabled={resolve.isPending}
@@ -262,6 +327,8 @@ export function Comments({
           path={path}
           blocks={blocks}
           onCreated={() => setOffset(0)}
+          inlineQuote={inlineQuote}
+          clearQuote={clearQuote}
         />
       )}
     </Panel>

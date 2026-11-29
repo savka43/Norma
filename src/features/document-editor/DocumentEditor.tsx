@@ -1,11 +1,9 @@
-import { ListItemNode, ListNode } from '@lexical/list'
+import { nodes } from './editorNodes'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { ListPlugin } from '@lexical/react/LexicalListPlugin'
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin'
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { TableCellNode, TableNode, TableRowNode } from '@lexical/table'
 import {
   $getSelection,
   $isRangeSelection,
@@ -25,7 +23,8 @@ import type {
 import { Button, ErrorNotice, Notice } from '../../shared/ui/Ui'
 import { useDocument } from '../theses/ThesisPage'
 import styles from './DocumentEditor.module.css'
-import { CaptionNode, ImageDocument, ImageNode } from './nodes'
+import { ImageDocument } from './nodes'
+import { Outline } from './Outline'
 import { Paper } from './Paper'
 import {
   retainOriginalBlocks,
@@ -39,18 +38,6 @@ import {
   readLocalDraft,
   useEditing,
 } from './useEditing'
-
-const nodes = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  TableNode,
-  TableRowNode,
-  TableCellNode,
-  ImageNode,
-  CaptionNode,
-]
 
 function EditPlugin({
   editable,
@@ -136,6 +123,9 @@ function Workspace({
   const [source, setSource] = useState(() =>
     staleDraft ? document.content : (localDraft?.content ?? document.content),
   )
+  const [outlineOpen, setOutlineOpen] = useState(
+    () => window.matchMedia('(min-width: 900px)').matches,
+  )
   const [editorKey, setEditorKey] = useState(0)
   const [version, setVersion] = useState<Version | null>(null)
   const [actionError, setActionError] = useState<unknown>(null)
@@ -197,7 +187,6 @@ function Workspace({
             Сохранить
           </Button>
           <Button
-            variant="secondary"
             disabled={!editable || creatingVersion}
             onClick={() => void snapshot()}
           >
@@ -301,8 +290,22 @@ function Workspace({
             initial={source}
             onChange={editing.update}
           />
-          <Toolbar disabled={!editable} upload={editing.uploadImage} />
-          <Paper parameters={template.parameters} />
+          <div className={styles.editorBar}>
+            <Button
+              variant="quiet"
+              className={styles.outlineToggle}
+              aria-controls={outlineOpen ? 'document-outline' : undefined}
+              aria-expanded={outlineOpen}
+              onClick={() => setOutlineOpen((open) => !open)}
+            >
+              Оглавление
+            </Button>
+            <Toolbar disabled={!editable} upload={editing.uploadImage} />
+          </div>
+          <div className={styles.editorBody} data-outline={outlineOpen}>
+            {outlineOpen && <Outline id="document-outline" />}
+            <Paper parameters={template.parameters} />
+          </div>
         </LexicalComposer>
       </ImageDocument.Provider>
     </div>

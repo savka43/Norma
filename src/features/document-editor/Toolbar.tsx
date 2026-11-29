@@ -193,7 +193,7 @@ export function Toolbar({
             disabled={disabled}
             onClick={() => editor.dispatchCommand(UNDO_COMMAND, undefined)}
           >
-            ↶
+            Отменить
           </button>
           <button
             type="button"
@@ -201,7 +201,7 @@ export function Toolbar({
             disabled={disabled}
             onClick={() => editor.dispatchCommand(REDO_COMMAND, undefined)}
           >
-            ↷
+            Повторить
           </button>
         </div>
       </div>

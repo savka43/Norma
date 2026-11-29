@@ -1,3 +1,4 @@
+import { Plagiarism } from '../review/Plagiarism'
 import { useForm } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
@@ -146,45 +147,72 @@ function UploadDocx({ document }: { document: Document }) {
   )
 }
 
-export function VersionList({ document }: { document: Document }) {
+export function VersionList({
+  document,
+  openLatest = false,
+}: {
+  document: Document
+  openLatest?: boolean
+}) {
   const [offset, setOffset] = useState(0)
   const versions = useApi<Page<VersionSummary>>(
     versionListPath(document.id, offset),
   )
+  const latest =
+    openLatest && offset === 0 ? versions.data?.items[0] : undefined
   return (
-    <Panel title="Версии документа">
-      <ErrorNotice error={versions.error} />
-      {versions.isPending && <Notice>Загружаем версии…</Notice>}
-      {versions.data && (
-        <>
-          {!versions.data.items.length && (
-            <p>
-              {offset
-                ? 'На этой странице нет версий.'
-                : 'Версии появятся после сохранения из редактора, загрузки DOCX или отправки этапа.'}
-            </p>
-          )}
-          <ul className={w.list}>
-            {versions.data.items.map((version) => (
-              <li key={version.id} className={w.row}>
-                <Link
-                  to={`/works/${document.thesis_id}/versions/${version.id}`}
-                >
-                  Версия №{version.number}
-                </Link>
-                <small>{date(version.created_at)}</small>
-              </li>
-            ))}
-          </ul>
-          <Pager
-            offset={offset}
-            limit={versionPageSize}
-            size={versions.data.items.length}
-            onChange={setOffset}
-          />
-        </>
+    <>
+      <Panel
+        title="Версии документа"
+        action={
+          latest && (
+            <Link to={`/works/${document.thesis_id}/versions/${latest.id}`}>
+              Открыть документ
+            </Link>
+          )
+        }
+      >
+        <ErrorNotice error={versions.error} />
+        {versions.isPending && <Notice>Загружаем версии…</Notice>}
+        {versions.data && (
+          <>
+            {!versions.data.items.length && (
+              <p>
+                {offset
+                  ? 'На этой странице нет версий.'
+                  : 'Версии появятся после сохранения из редактора, загрузки DOCX или отправки этапа.'}
+              </p>
+            )}
+            <ul className={w.list}>
+              {versions.data.items.map((version) => (
+                <li key={version.id} className={w.row}>
+                  <Link
+                    to={`/works/${document.thesis_id}/versions/${version.id}`}
+                  >
+                    Версия №{version.number}
+                  </Link>
+                  <small>{date(version.created_at)}</small>
+                </li>
+              ))}
+            </ul>
+            <Pager
+              offset={offset}
+              limit={versionPageSize}
+              size={versions.data.items.length}
+              onChange={setOffset}
+            />
+          </>
+        )}
+      </Panel>
+      {latest && (
+        <Plagiarism
+          key={latest.id}
+          versionId={latest.id}
+          student={false}
+          summaryVersion={latest.number}
+        />
       )}
-    </Panel>
+    </>
   )
 }
 
@@ -212,7 +240,7 @@ export function DocumentPanel({
   if (!canEdit)
     return (
       <div className={w.stack}>
-        <VersionList document={document} />
+        <VersionList document={document} openLatest />
         <ImportHistory documentId={document.id} thesisId={document.thesis_id} />
       </div>
     )

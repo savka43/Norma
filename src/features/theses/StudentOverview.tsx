@@ -5,7 +5,7 @@ import type { Comment, Page, Stage, Thesis } from '../../shared/api/types'
 import { Button, Chip, date, ErrorNotice } from '../../shared/ui/Ui'
 import s from './StudentOverview.module.css'
 
-function RecentRemarks({
+export function RecentRemarks({
   stages,
   thesisId,
 }: {
@@ -83,7 +83,6 @@ export function StudentOverview({
   thesis: Thesis
   stages?: Stage[]
 }) {
-  const current = stages?.find((stage) => stage.status !== 'completed')
   const deadlines = stages
     ?.filter((stage) => stage.status !== 'completed')
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
@@ -103,24 +102,7 @@ export function StudentOverview({
         </p>
         {stages &&
           (stages.length ? (
-            <ol className={s.segments} aria-label="План ВКР">
-              {stages.map((stage) => (
-                <li
-                  key={stage.id}
-                  data-status={stage.status}
-                  aria-current={current?.id === stage.id ? 'step' : undefined}
-                >
-                  <span>{stage.name}</span>
-                  <small>
-                    {stage.status === 'completed'
-                      ? 'Завершён'
-                      : current?.id === stage.id
-                        ? 'Текущий этап'
-                        : 'По плану'}
-                  </small>
-                </li>
-              ))}
-            </ol>
+            <StageSegments stages={stages} />
           ) : (
             <p>Руководитель ещё не добавил этапы.</p>
           ))}
@@ -140,5 +122,36 @@ export function StudentOverview({
         </section>
       )}
     </>
+  )
+}
+
+export function StageSegments({
+  stages,
+  compact = false,
+}: {
+  stages: Stage[]
+  compact?: boolean
+}) {
+  const current = stages.find((stage) => stage.status !== 'completed')
+  return (
+    <ol className={s.segments} data-compact={compact} aria-label="План ВКР">
+      {stages.map((stage) => (
+        <li
+          key={stage.id}
+          title={stage.name}
+          data-status={stage.status}
+          aria-current={current?.id === stage.id ? 'step' : undefined}
+        >
+          <span>{stage.name}</span>
+          <small>
+            {stage.status === 'completed'
+              ? 'Завершён'
+              : current?.id === stage.id
+                ? 'Текущий этап'
+                : 'По плану'}
+          </small>
+        </li>
+      ))}
+    </ol>
   )
 }

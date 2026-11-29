@@ -133,3 +133,7 @@
     padding-top: 24px;
   }
 }
+.reviewMain {
+  padding: 20px var(--gutter);
+  min-height: 100dvh;
+}

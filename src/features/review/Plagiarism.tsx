@@ -48,7 +48,7 @@ function ReportView({ checkId }: { checkId: string }) {
                 <dt>{label}</dt>
                 <dd>
                   {value == null
-                    ? '—'
+                    ? 'Нет данных'
                     : `${value.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}%`}
                 </dd>
               </div>
@@ -85,9 +85,11 @@ function ReportView({ checkId }: { checkId: string }) {
 
 export function Plagiarism({
   versionId,
+  summaryVersion,
   student,
 }: {
   versionId: string
+  summaryVersion?: number
   student: boolean
 }) {
   const [offset, setOffset] = useState(0)
@@ -118,8 +120,22 @@ export function Plagiarism({
     },
   })
   const active = checks.data?.items.some((item) => !terminal(item.status))
+  if (
+    summaryVersion &&
+    checks.data &&
+    !checks.data.items.length &&
+    !offset &&
+    !checks.error
+  )
+    return null
   return (
-    <Panel title="Заимствования">
+    <Panel
+      title={
+        summaryVersion
+          ? `Заимствования · версия №${summaryVersion}`
+          : 'Заимствования'
+      }
+    >
       <ErrorNotice error={checks.error ?? start.error} />
       {checks.isPending && <Notice>Загружаем проверки…</Notice>}
       {checks.data && (

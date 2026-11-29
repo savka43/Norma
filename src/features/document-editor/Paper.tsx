@@ -17,6 +17,7 @@ export function Paper({ parameters }: { parameters: TemplateParameters }) {
   const [fitZoom, setFitZoom] = useState(85)
   const sheetWidth =
     ((parameters.orientation === 'portrait' ? 210 : 297) * 96) / 25.4
+  const rulerMarks = parameters.orientation === 'portrait' ? 4 : 5
   const zoom = scaleChoice === 'fit' ? fitZoom : Number(scaleChoice)
   const stride = useRef(1)
 
@@ -123,6 +124,72 @@ export function Paper({ parameters }: { parameters: TemplateParameters }) {
 
   return (
     <div className={styles.paperWorkspace}>
+      <div
+        ref={viewport}
+        className={styles.viewport}
+        style={
+          {
+            '--visible-sheet-width': `${(sheetWidth * zoom) / 100}px`,
+          } as CSSProperties
+        }
+        onScroll={(event) =>
+          setPage(
+            Math.min(
+              count - 1,
+              Math.round(event.currentTarget.scrollLeft / stride.current),
+            ),
+          )
+        }
+      >
+        <div
+          className={styles.surface}
+          style={
+            {
+              ...templateVariables(parameters),
+              '--sheets': count,
+              zoom: zoom / 100,
+            } as CSSProperties
+          }
+        >
+          <div className={styles.sheets} aria-hidden="true">
+            {Array.from({ length: count }, (_, index) => (
+              <div
+                className={styles.sheet}
+                key={index}
+                ref={index === 0 ? sheet : undefined}
+              >
+                <div className={styles.ruler}>
+                  <div className={styles.rulerPrint} />
+                  {Array.from({ length: rulerMarks }, (_, tick) => {
+                    const centimeters = (tick + 1) * 5
+                    return (
+                      <span
+                        key={centimeters}
+                        style={{ insetInlineStart: `${centimeters}cm` }}
+                      >
+                        {centimeters}
+                      </span>
+                    )
+                  })}
+                  <span className={styles.rulerUnit}>см</span>
+                </div>
+                <span className={styles.pageNumber}>
+                  {parameters.page_number_start + index}
+                </span>
+              </div>
+            ))}
+          </div>
+          <RichTextPlugin
+            contentEditable={
+              <ContentEditable
+                className={styles.editable}
+                aria-label="Текст ВКР"
+              />
+            }
+            ErrorBoundary={LexicalErrorBoundary}
+          />
+        </div>
+      </div>
       <div className={styles.navigation} aria-label="Просмотр листов">
         <div className={styles.pageControls}>
           <button
@@ -158,55 +225,6 @@ export function Paper({ parameters }: { parameters: TemplateParameters }) {
             <option value={125}>125%</option>
           </select>
         </label>
-      </div>
-      <div
-        ref={viewport}
-        className={styles.viewport}
-        style={
-          {
-            '--visible-sheet-width': `${(sheetWidth * zoom) / 100}px`,
-          } as CSSProperties
-        }
-        onScroll={(event) =>
-          setPage(
-            Math.min(
-              count - 1,
-              Math.round(event.currentTarget.scrollLeft / stride.current),
-            ),
-          )
-        }
-      >
-        <div
-          className={styles.surface}
-          style={
-            {
-              ...templateVariables(parameters),
-              '--sheets': count,
-              zoom: zoom / 100,
-            } as CSSProperties
-          }
-        >
-          <div className={styles.sheets} aria-hidden="true">
-            {Array.from({ length: count }, (_, index) => (
-              <div
-                className={styles.sheet}
-                key={index}
-                ref={index === 0 ? sheet : undefined}
-              >
-                <span>{parameters.page_number_start + index}</span>
-              </div>
-            ))}
-          </div>
-          <RichTextPlugin
-            contentEditable={
-              <ContentEditable
-                className={styles.editable}
-                aria-label="Текст ВКР"
-              />
-            }
-            ErrorBoundary={LexicalErrorBoundary}
-          />
-        </div>
       </div>
     </div>
   )

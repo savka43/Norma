@@ -1,27 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
-import {
-  Link,
-  Navigate,
-  NavLink,
-  Outlet,
-  Route,
-  Routes,
-  useNavigate,
-} from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
 import { StudentHeader } from './features/profile/StudentHeader'
 import { ProfilePage } from './features/profile/ProfilePage'
 import { StudentMaterials } from './features/formatting/StudentMaterials'
 import { AuthPage } from './features/auth/AuthPage'
-import { GroupPage, Groups, Templates } from './features/groups/Groups'
+import { Templates } from './features/formatting/Templates'
+import { GroupPage, Groups } from './features/groups/Groups'
 import { VersionPage } from './features/review/VersionPage'
-import { StudentHome, ThesisList } from './features/theses/ThesisList'
+import { StudentHome } from './features/theses/ThesisList'
 import { ThesisPage } from './features/theses/ThesisPage'
 import { ApiError, send } from './shared/api/client'
 import { useApi } from './shared/api/queries'
 import type { User } from './shared/api/types'
 import { Button, ErrorNotice, Notice } from './shared/ui/Ui'
-import { Wordmark } from './shared/ui/Wordmark'
+import { SupervisorHome, Students, Checks } from './features/supervisor/Cabinet'
 import styles from './App.module.css'
 
 const DocumentEditor = lazy(
@@ -41,51 +34,16 @@ function Shell({ user }: { user: User }) {
       void navigate('/login', { replace: true })
     },
   })
-  const student = user.role === 'student'
   return (
     <div className={styles.shell}>
       <a className={styles.skip} href="#content">
         К содержанию
       </a>
-      {student ? (
-        <StudentHeader
-          user={user}
-          logout={() => logout.mutate()}
-          pending={logout.isPending}
-        />
-      ) : (
-        <header className={styles.header}>
-          <div className={styles.headerInner}>
-            <Link className={styles.brand} to="/">
-              <Wordmark />
-            </Link>
-            <div className={styles.identity}>
-              <div>
-                <p>{user.full_name}</p>
-                <small>Научный руководитель</small>
-              </div>
-              <Button
-                variant="secondary"
-                disabled={logout.isPending}
-                onClick={() => logout.mutate()}
-              >
-                Выйти
-              </Button>
-            </div>
-          </div>
-          <nav className={styles.nav} aria-label="Кабинет руководителя">
-            <NavLink className={styles.navItem} to="/groups">
-              Группы
-            </NavLink>
-            <NavLink className={styles.navItem} to="/works">
-              Выпускные работы
-            </NavLink>
-            <NavLink className={styles.navItem} to="/templates">
-              Шаблоны
-            </NavLink>
-          </nav>
-        </header>
-      )}
+      <StudentHeader
+        user={user}
+        logout={() => logout.mutate()}
+        pending={logout.isPending}
+      />
       {logout.error && (
         <div className={styles.logoutError}>
           <ErrorNotice error={logout.error} />
@@ -129,21 +87,25 @@ export default function App() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     )
-  const home = user.role === 'student' ? '/works' : '/groups'
+  const home = user.role === 'student' ? '/works' : '/dashboard'
   return (
     <Routes>
       <Route element={<Shell user={user} />}>
         <Route index element={<Navigate to={home} replace />} />
         {user.role === 'supervisor' && (
           <>
+            <Route path="dashboard" element={<SupervisorHome />} />
+            <Route path="checks" element={<Checks />} />
             <Route path="groups" element={<Groups />} />
             <Route path="groups/:groupId" element={<GroupPage />} />
             <Route path="templates" element={<Templates />} />
           </>
         )}
+        <Route path="profile" element={<ProfilePage user={user} />} />
+        <Route path="profile/:tab" element={<ProfilePage user={user} />} />
         <Route
           path="works"
-          element={user.role === 'student' ? <StudentHome /> : <ThesisList />}
+          element={user.role === 'student' ? <StudentHome /> : <Students />}
         />
         <Route
           path="works/:thesisId"
@@ -151,8 +113,6 @@ export default function App() {
         />
         {user.role === 'student' && (
           <>
-            <Route path="profile" element={<ProfilePage user={user} />} />
-            <Route path="profile/:tab" element={<ProfilePage user={user} />} />
             <Route path="materials" element={<StudentMaterials />} />
             <Route
               path="works/:thesisId/reviews"
@@ -160,12 +120,24 @@ export default function App() {
             />
           </>
         )}
-        <Route
-          path="works/:thesisId/versions/:versionId"
-          element={<VersionPage role={user.role} />}
-        />
+        {user.role === 'student' && (
+          <Route
+            path="works/:thesisId/versions/:versionId"
+            element={<VersionPage role={user.role} />}
+          />
+        )}
         <Route path="*" element={<Navigate to={home} replace />} />
       </Route>
+      {user.role === 'supervisor' && (
+        <Route
+          path="works/:thesisId/versions/:versionId"
+          element={
+            <main className={styles.reviewMain}>
+              <VersionPage role="supervisor" />
+            </main>
+          }
+        />
+      )}
       {user.role === 'student' && (
         <Route
           path="works/:thesisId/edit"
