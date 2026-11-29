@@ -59,3 +59,16 @@ def test_openapi_describes_health_endpoints(client: TestClient) -> None:
     paths = response.json()["paths"]
     assert "/api/v1/health" in paths
     assert "503" in paths["/api/v1/health/ready"]["get"]["responses"]
+
+
+def test_unexpected_error_is_correlated_without_diagnostics(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    probe = AsyncMock(side_effect=RuntimeError("private-diagnostic-marker"))
+    monkeypatch.setattr(views, "check_database", probe)
+    response = client.get("/api/v1/health/ready")
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+    assert response.headers["x-request-id"] in caplog.text
+    assert "RuntimeError" in caplog.text and "private-diagnostic-marker" not in caplog.text
+    assert response.headers["cache-control"] == "no-store"

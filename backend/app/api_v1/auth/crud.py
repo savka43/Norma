@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,5 +19,9 @@ async def find_session_user(session: AsyncSession, token_hash: str, now: datetim
     )
 
 
-async def delete_session(session: AsyncSession, token_hash: str) -> None:
-    await session.execute(delete(AuthSession).where(AuthSession.token_hash == token_hash))
+async def delete_session(session: AsyncSession, token_hash: str) -> UUID | None:
+    return await session.scalar(
+        delete(AuthSession)
+        .where(AuthSession.token_hash == token_hash)
+        .returning(AuthSession.user_id)
+    )

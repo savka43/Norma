@@ -1,10 +1,10 @@
 name: norma
 
 x-api: &api
-  image: norma-api:local
+  image: ${NORMA_API_IMAGE:-norma-api:local}
   build:
     context: ./backend
-  environment:
+  environment: &api-env
     NORMA_DATABASE_HOST: postgres
     NORMA_DATABASE_PORT: 5432
     NORMA_DATABASE_NAME: ${NORMA_DATABASE_NAME:-norma}
@@ -12,6 +12,9 @@ x-api: &api
     NORMA_DATABASE_PASSWORD: ${NORMA_DATABASE_PASSWORD:?Set NORMA_DATABASE_PASSWORD in .env}
     NORMA_DATABASE_CONNECT_TIMEOUT_SECONDS: ${NORMA_DATABASE_CONNECT_TIMEOUT_SECONDS:-5}
     NORMA_READINESS_TIMEOUT_SECONDS: ${NORMA_READINESS_TIMEOUT_SECONDS:-3}
+    NORMA_AUTH_ACCOUNT_PER_MINUTE: ${NORMA_AUTH_ACCOUNT_PER_MINUTE:-10}
+    NORMA_AUTH_SOURCE_PER_MINUTE: ${NORMA_AUTH_SOURCE_PER_MINUTE:-60}
+    NORMA_DOCUMENT_WORK_SLOTS: ${NORMA_DOCUMENT_WORK_SLOTS:-2}
     NORMA_SESSION_LIFETIME_SECONDS: ${NORMA_SESSION_LIFETIME_SECONDS:-28800}
     NORMA_SESSION_COOKIE_SECURE: ${NORMA_SESSION_COOKIE_SECURE:-false}
     NORMA_DOCUMENT_LEASE_SECONDS: ${NORMA_DOCUMENT_LEASE_SECONDS:-120}
@@ -20,8 +23,6 @@ x-api: &api
     NORMA_PLAGIARISM_ENABLED: ${NORMA_PLAGIARISM_ENABLED:-false}
     NORMA_PLAGIARISM_WSDL_URL: ${NORMA_PLAGIARISM_WSDL_URL:-https://api.antiplagiat.ru:4959/apiCorp/testapi?wsdl}
     NORMA_PLAGIARISM_SITE_URL: ${NORMA_PLAGIARISM_SITE_URL:-https://testapi.antiplagiat.ru}
-    NORMA_PLAGIARISM_LOGIN: ${NORMA_PLAGIARISM_LOGIN:-}
-    NORMA_PLAGIARISM_PASSWORD: ${NORMA_PLAGIARISM_PASSWORD:-}
     NORMA_PLAGIARISM_REQUEST_TIMEOUT_SECONDS: ${NORMA_PLAGIARISM_REQUEST_TIMEOUT_SECONDS:-30}
     NORMA_PLAGIARISM_POLL_SECONDS: ${NORMA_PLAGIARISM_POLL_SECONDS:-10}
     NORMA_PLAGIARISM_CHECK_TIMEOUT_SECONDS: ${NORMA_PLAGIARISM_CHECK_TIMEOUT_SECONDS:-3600}
@@ -30,6 +31,7 @@ x-api: &api
 services:
   postgres:
     image: postgres:16-alpine
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
     environment:
       POSTGRES_DB: ${NORMA_DATABASE_NAME:-norma}
       POSTGRES_USER: ${NORMA_DATABASE_USER:-norma}
@@ -51,12 +53,32 @@ services:
       postgres:
         condition: service_healthy
 
+  provision:
+    image: postgres:16-alpine
+    command: ["psql", "-X", "-f", "/runtime-roles.sql"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${NORMA_DATABASE_NAME:-norma}
+      PGUSER: ${NORMA_DATABASE_USER:-norma}
+      PGPASSWORD: ${NORMA_DATABASE_PASSWORD:?Set NORMA_DATABASE_PASSWORD in .env}
+      NORMA_API_DATABASE_PASSWORD: ${NORMA_API_DATABASE_PASSWORD:-}
+      NORMA_WORKER_DATABASE_PASSWORD: ${NORMA_WORKER_DATABASE_PASSWORD:-}
+    volumes:
+      - ./deploy/runtime-roles.sql:/runtime-roles.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   backend:
     <<: *api
+    environment:
+      <<: *api-env
+      NORMA_DATABASE_USER: norma_api
+      NORMA_DATABASE_PASSWORD: ${NORMA_API_DATABASE_PASSWORD:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      migrate:
+      provision:
         condition: service_completed_successfully
     healthcheck:
       test:
@@ -71,10 +93,16 @@ services:
 
   worker:
     <<: *api
+    environment:
+      <<: *api-env
+      NORMA_DATABASE_USER: norma_worker
+      NORMA_DATABASE_PASSWORD: ${NORMA_WORKER_DATABASE_PASSWORD:-}
+      NORMA_PLAGIARISM_LOGIN: ${NORMA_PLAGIARISM_LOGIN:-}
+      NORMA_PLAGIARISM_PASSWORD: ${NORMA_PLAGIARISM_PASSWORD:-}
     command: ["python", "-m", "app.api_v1.plagiarism.worker"]
     restart: unless-stopped
     depends_on:
-      migrate:
+      provision:
         condition: service_completed_successfully
 
   frontend:

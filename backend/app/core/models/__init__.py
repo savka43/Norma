@@ -1,3 +1,4 @@
+from app.core.models.auth_limit import AuthLimit
 from app.core.models.auth_session import AuthSession
 from app.core.models.base import Base
 from app.core.models.comment import Comment, CommentEvent
@@ -16,6 +17,7 @@ from app.core.models.user import User, UserRole
 
 __all__ = [
     "AuthSession",
+    "AuthLimit",
     "Base",
     "GroupMembership",
     "SupervisorGroup",

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,8 +97,10 @@ async def login(
     return user, token
 
 
-async def logout(session: AsyncSession, token: str | None) -> None:
+async def logout(session: AsyncSession, token: str | None) -> UUID | None:
     token_hash = session_token_hash(token)
     if token_hash is not None:
-        await crud.delete_session(session, token_hash)
+        user_id = await crud.delete_session(session, token_hash)
         await session.commit()
+        return user_id
+    return None

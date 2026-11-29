@@ -1,0 +1,31 @@
+server {
+    listen 80 default_server;
+    server_name _;
+    access_log /dev/stdout norma;
+    return 421;
+}
+server {
+    listen 80;
+    server_name ${NORMA_PUBLIC_HOST};
+    access_log /dev/stdout norma;
+    return 308 https://${NORMA_PUBLIC_HOST}:${NORMA_HTTPS_PORT}$request_uri;
+}
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+server {
+    listen 443 ssl;
+    server_name ${NORMA_PUBLIC_HOST};
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location ~ ^/(docs(/|$)|redoc(/|$)|openapi\.json$) { return 404; }
+    include /etc/nginx/norma/site.conf;
+}
+server {
+    listen 127.0.0.1:8081;
+    root /usr/share/nginx/html;
+    access_log off;
+}

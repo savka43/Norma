@@ -39,6 +39,7 @@ async def run_async_migrations() -> None:
     engine = create_async_engine(
         settings.database_url,
         poolclass=pool.NullPool,
+        hide_parameters=True,
         connect_args={"timeout": settings.database_connect_timeout_seconds},
     )
     try:

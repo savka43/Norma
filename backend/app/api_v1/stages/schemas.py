@@ -2,18 +2,23 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api_v1.documents.schemas import VersionCreate
 from app.api_v1.theses.schemas import ThesisResponse
 from app.api_v1.users.schemas import StudentSummary
 from app.core.models import StageStatus
+from app.core.validation import validate_stored_text
 
 
 class StageWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    name: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
+        AfterValidator(validate_stored_text),
+    ]
     position: int = Field(ge=1, le=2**31 - 1, strict=True)
     due_date: date
     expected_revision: int = Field(ge=1, le=2**31 - 2, strict=True)

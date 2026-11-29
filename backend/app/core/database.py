@@ -11,6 +11,7 @@ from app.core.config import Settings
 def create_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
         settings.database_url,
+        hide_parameters=True,
         pool_pre_ping=True,
         connect_args={"timeout": settings.database_connect_timeout_seconds},
     )

@@ -1,9 +1,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
-SearchQuery = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=100)]
+from app.core.validation import validate_stored_text
+
+SearchQuery = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=100),
+    AfterValidator(validate_stored_text),
+]
 
 
 class StudentSummary(BaseModel):

@@ -13,7 +13,7 @@ from app.api_v1.documents.structure import document_text
 from app.api_v1.plagiarism import crud
 from app.api_v1.plagiarism.client import ProviderError, ProviderStatus
 from app.core.config import Settings
-from app.core.models import CheckStatus, DocumentVersion, PlagiarismCheck, User
+from app.core.models import CheckStatus, Document, DocumentVersion, PlagiarismCheck, User
 
 
 class Provider(Protocol):
@@ -45,9 +45,9 @@ async def enqueue(
         await run_in_threadpool(text_payload, version, settings)
     except ProviderError as exc:
         raise HTTPException(422, str(exc)) from exc
-    # Serialize requests for this snapshot. The partial unique index also enforces it.
+    # Lock the mutable parent. Snapshot rows remain insert-only for the API role.
     await session.execute(
-        select(DocumentVersion.id).where(DocumentVersion.id == version.id).with_for_update()
+        select(Document.id).where(Document.id == version.document_id).with_for_update()
     )
     if await crud.active_check_id(session, version.id) is not None:
         raise HTTPException(409, "This version already has an active check")

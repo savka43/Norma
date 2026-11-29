@@ -50,3 +50,37 @@ def test_openapi_describes_cookie_auth_and_password_input(client: TestClient) ->
     assert schema["paths"]["/api/v1/auth/me"]["get"]["security"] == [{"APIKeyCookie": []}]
     fields = schema["components"]["schemas"]["UserResponse"]["properties"]
     assert "password" not in fields and "password_hash" not in fields
+
+
+def test_content_type_and_response_headers(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/auth/login",
+        content=b"{}",
+        headers={"Content-Type": "text/plain", "X-CSRF-Protection": "1"},
+    )
+    assert response.status_code == 415
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    missing = client.post("/api/v1/auth/login", content=b"{}", headers={"X-CSRF-Protection": "1"})
+    assert missing.status_code == 415
+    typed = client.post(
+        "/api/v1/auth/login",
+        content=b"{}",
+        headers={"Content-Type": "application/test+json; charset=utf-8", "X-CSRF-Protection": "1"},
+    )
+    assert typed.status_code == 422
+    assert len({r.headers["x-request-id"] for r in (missing, typed, response)}) == 3
+
+
+def test_json_size_limit_counts_streamed_bytes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core import http_security
+
+    monkeypatch.setattr(http_security, "MAX_REQUEST_BYTES", 12)
+    headers = {"Content-Type": "application/json", "X-CSRF-Protection": "1"}
+    response = client.post(
+        "/api/v1/auth/login", content=iter([b" " * 8, b" " * 8]), headers=headers
+    )
+    assert response.status_code == 413

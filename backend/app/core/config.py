@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     database_connect_timeout_seconds: float = Field(default=5, gt=0, le=60)
     readiness_timeout_seconds: float = Field(default=3, gt=0, le=60)
     session_lifetime_seconds: int = Field(default=28800, ge=60, le=2592000)
+    auth_account_per_minute: int = Field(default=10, ge=1, le=10000)
+    auth_source_per_minute: int = Field(default=60, ge=1, le=10000)
+    auth_source_at_proxy: bool = False
+    document_work_slots: int = Field(default=2, ge=1, le=32)
     session_cookie_secure: bool = False
     document_lease_seconds: int = Field(default=120, ge=30, le=3600)
     pdf_converter: str = Field(default="libreoffice", min_length=1)
@@ -52,11 +56,6 @@ class Settings(BaseSettings):
             raise ValueError("Antiplagiat WSDL URL must end in ?wsdl or ?singleWsdl")
         if self.plagiarism_site_url.query or self.plagiarism_site_url.path not in {"", "/"}:
             raise ValueError("Antiplagiat site URL must be an origin")
-        if self.plagiarism_enabled and not (
-            self.plagiarism_login.get_secret_value().strip()
-            and self.plagiarism_password.get_secret_value()
-        ):
-            raise ValueError("Antiplagiat credentials are required when enabled")
         return self
 
     @property

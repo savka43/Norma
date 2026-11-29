@@ -17,7 +17,8 @@ Backend-инкремент фазы 4 добавляет документы, а�
 ## Запуск API в Docker
 
 Требуются Docker Engine и Docker Compose. При первой настройке скопируйте
-`.env.example` в `.env` и задайте непустой `NORMA_DATABASE_PASSWORD`:
+`.env.example` в `.env` и задайте три разных непустых пароля в `NORMA_DATABASE_PASSWORD`,
+`NORMA_API_DATABASE_PASSWORD` и `NORMA_WORKER_DATABASE_PASSWORD`.
 
 ```bash
 cp .env.example .env
@@ -35,7 +36,8 @@ docker compose ps --all
 ```
 
 Compose поднимает PostgreSQL 16, выполняет миграции отдельным одноразовым
-контейнером `migrate`, затем запускает `backend`. Данные БД сохраняются в volume.
+контейнером `migrate`. Сервис `provision` выдаёт роль `norma_api` backend и роль
+`norma_worker` обработчику заданий. Затем запускаются рабочие процессы. Данные БД сохраняются в volume.
 API и PostgreSQL опубликованы только на `127.0.0.1`; порты по умолчанию — 8000 и 5432.
 
 - Swagger UI: <http://localhost:8000/docs>.
@@ -54,6 +56,39 @@ docker compose down
 
 `docker compose down` сохраняет volume БД. После первого запуска PostgreSQL
 изменение пароля в `.env` само по себе не изменяет пароль уже созданного пользователя БД.
+
+## Запуск за HTTPS
+
+Для выделенного стенда используйте Docker Compose с поддержкой `!override` и `!reset`.
+Укажите в окружении имя хоста в `NORMA_PUBLIC_HOST` и абсолютные пути к файлам
+полной цепочки сертификатов и закрытого ключа в `NORMA_TLS_CERT` и `NORMA_TLS_KEY`.
+Ключ хранится вне репозитория. Для существующего тома сохраните исходные реквизиты
+владельца и добавьте в локальный файл окружения два отдельных пароля рабочих ролей.
+Роли `norma_api` и `norma_worker` зарезервированы для выделенного кластера NORMA.
+
+```bash
+docker compose -f compose.yaml -f compose.https.yaml config --quiet
+docker compose -f compose.yaml -f compose.https.yaml up --build -d --wait
+```
+
+По умолчанию Nginx слушает порты 80 и 443 на loopback. Для внешней публикации
+оператор задаёт адрес интерфейса в `NORMA_HTTPS_BIND`. Порты можно изменить
+через `NORMA_HTTP_PORT` и `NORMA_HTTPS_PORT`. Перенаправление использует заданные
+имя и HTTPS-порт. Сертификат должен быть действителен для этого имени. Для
+обновления сертификата замените файлы и пересоздайте контейнер frontend с теми же
+Compose-файлами. Порты API и БД в этой конфигурации доступны только внутри сети Compose.
+Readiness вызывается внутренним healthcheck. Через публичный вход проверяйте
+`/api/v1/health`. Swagger UI и OpenAPI остаются доступны на прямом локальном API в режиме разработки.
+
+API пишет события безопасности в журнал контейнера backend. Найти запись можно по
+значению заголовка ответа `X-Request-ID` в журналах backend и frontend. Параметры
+`NORMA_AUTH_ACCOUNT_PER_MINUTE`, `NORMA_AUTH_SOURCE_PER_MINUTE` и
+`NORMA_DOCUMENT_WORK_SLOTS` управляют лимитами приложения. В HTTPS-режиме за лимит
+источника отвечает зона `auth_sources` в Nginx. Прямой запуск Python использует
+логин из `NORMA_DATABASE_USER` и пароль из `NORMA_DATABASE_PASSWORD`. Для
+процесса API вне Compose подставляйте реквизиты `norma_api`, для worker —
+`norma_worker`, для Alembic — реквизиты владельца. Подробности приведены в
+[ADR-018](decisions/ADR-018-api-security.md).
 
 ## Локальная разработка backend
 

@@ -40,7 +40,7 @@ def test_migration_round_trip(integration_settings: Settings) -> None:
                     text(
                         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
                         "AND tablename IN ('users', 'auth_sessions', "
-                        "'supervisor_groups', 'group_memberships', "
+                        "'supervisor_groups', 'group_memberships', 'auth_limits', "
                         "'theses', 'thesis_stages', 'stage_events', "
                         "'documents', 'document_edit_leases', 'document_versions', "
                         "'formatting_templates', 'formatting_template_versions', "
@@ -61,10 +61,11 @@ def test_migration_round_trip(integration_settings: Settings) -> None:
 
     run_alembic(integration_settings, "upgrade", "head")
     assert asyncio.run(database_state()) == (
-        "0012_editor_image_upload",
+        "0013_auth_limits",
         {
             "users",
             "auth_sessions",
+            "auth_limits",
             "supervisor_groups",
             "group_memberships",
             "theses",

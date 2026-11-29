@@ -2,14 +2,20 @@ from datetime import date, datetime
 from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, model_validator
+
+from app.core.validation import validate_stored_text
 
 
 class ThesisCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     student_id: UUID
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    title: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+        AfterValidator(validate_stored_text),
+    ]
     start_date: date
     due_date: date
 

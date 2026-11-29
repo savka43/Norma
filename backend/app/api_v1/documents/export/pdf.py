@@ -8,6 +8,10 @@ from tempfile import TemporaryDirectory
 from app.api_v1.formatting.schemas import TemplateParameters
 
 
+def tool_environment() -> dict[str, str]:
+    return {key: os.environ[key] for key in ("PATH", "LANG", "LC_ALL") if key in os.environ}
+
+
 def font_substitutions(parameters: TemplateParameters) -> bool:
     matcher = shutil.which("fc-match")
     if matcher is None:
@@ -26,6 +30,7 @@ def font_substitutions(parameters: TemplateParameters) -> bool:
         try:
             result = subprocess.run(
                 [matcher, "--format=%{family}", "--", font],
+                env=tool_environment(),
                 capture_output=True,
                 text=True,
                 timeout=3,
@@ -57,7 +62,7 @@ def render_pdf(docx: bytes, executable: str, timeout: int, max_bytes: int) -> by
         source = root / "document.docx"
         source.write_bytes(docx)
         profile = root / "profile"
-        environment = {**os.environ, "HOME": str(root), "SAL_USE_VCLPLUGIN": "svp"}
+        environment = {**tool_environment(), "HOME": str(root), "SAL_USE_VCLPLUGIN": "svp"}
         try:
             process = subprocess.Popen(
                 [

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.api_v1.dependencies import SessionDep, SettingsDep
+from app.api_v1.documents.capacity import DocumentWorkSlot
 from app.api_v1.documents.dependencies import (
     AccessibleVersionDep,
     LeaseIdDep,
@@ -78,12 +79,19 @@ async def apply_formatting(
             }
         },
         404: {},
+        413: {},
+        415: {},
         422: {},
+        429: {},
         503: {},
     },
 )
 async def export_version(
-    data: ExportRequest, version: AccessibleVersionDep, session: SessionDep, settings: SettingsDep
+    data: ExportRequest,
+    version: AccessibleVersionDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    _slot: DocumentWorkSlot,
 ) -> Response:
     parameters = await document_service.version_parameters(session, version.template_version_id)
     assets = await document_service.export_assets(session, version)

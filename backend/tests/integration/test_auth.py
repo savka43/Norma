@@ -1,17 +1,23 @@
+import asyncio
+import hashlib
+import logging
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api_v1.auth.dependencies import SupervisorDep
+from app.api_v1.auth.limits import admit_auth
 from app.api_v1.auth.schemas import SupervisorBootstrap
 from app.api_v1.auth.service import EmailAlreadyExistsError, bootstrap_supervisor
 from app.api_v1.dependencies import get_settings
 from app.core.config import Settings
-from app.core.models import AuthSession, User, UserRole
+from app.core.database import create_engine, create_session_factory
+from app.core.models import AuthLimit, AuthSession, User, UserRole
 from app.core.security import SESSION_COOKIE_NAME, session_token_hash, verify_password
 
 pytestmark = pytest.mark.integration
@@ -68,6 +74,8 @@ async def test_student_registration_stores_hash_and_returns_public_profile(
         {"email": "invalid-email"},
         {"full_name": " \t\n "},
         {"academic_group": " \t "},
+        {"academic_group": "group\x00name"},
+        {"full_name": "invalid\x00name"},
         {"password": "P@ss-123"},
         {"password": "p" * 129},
     ],
@@ -276,3 +284,108 @@ async def test_cookie_security_and_lifetime_are_configurable(
     assert "Max-Age=60" in response.headers["set-cookie"]
     assert (await api_client.get("/api/v1/auth/me")).status_code == 401
     assert (await api_client.get("https://testserver/api/v1/auth/me")).status_code == 200
+
+
+@pytest.mark.parametrize("action", ["login", "register"])
+async def test_account_limit_and_next_window(
+    action: str,
+    api_app: FastAPI,
+    api_client: AsyncClient,
+    integration_settings: Settings,
+    db_session: AsyncSession,
+) -> None:
+    api_app.dependency_overrides[get_settings] = lambda: integration_settings.model_copy(
+        update={"auth_account_per_minute": 1}
+    )
+    if action == "login":
+        assert (
+            await api_client.post("/api/v1/auth/register", json=REGISTRATION)
+        ).status_code == 201
+    path = f"/api/v1/auth/{action}"
+    data = CREDENTIALS if action == "login" else REGISTRATION
+    success = 200 if action == "login" else 201
+    assert (await api_client.post(path, json=data)).status_code == success
+    denied = await api_client.post(path, json={**data, "email": data["email"].upper()})
+    assert denied.status_code == 429 and 1 <= int(denied.headers["Retry-After"]) <= 60
+    other = await api_client.post(path, json={**data, "email": "second@example.com"})
+    assert other.status_code == (401 if action == "login" else 201)
+    await db_session.execute(update(AuthLimit).values(window=AuthLimit.window - 1))
+    await db_session.commit()
+    retried = await api_client.post(path, json=data)
+    assert retried.status_code == (200 if action == "login" else 409)
+
+
+async def test_source_limit_and_safe_audit_events(
+    api_app: FastAPI,
+    api_client: AsyncClient,
+    integration_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="uvicorn.error.norma.security")
+    api_app.dependency_overrides[get_settings] = lambda: integration_settings.model_copy(
+        update={"auth_source_per_minute": 2}
+    )
+    await api_client.post("/api/v1/auth/register", json=REGISTRATION)
+    login = await api_client.post("/api/v1/auth/login", json=CREDENTIALS)
+    assert login.status_code == 200
+    token = login.cookies[SESSION_COOKIE_NAME]
+    denied = await api_client.post("/api/v1/auth/login", json={**CREDENTIALS, "password": "bad"})
+    assert denied.status_code == 401 and "www-authenticate" in denied.headers
+    limited = await api_client.post(
+        "/api/v1/auth/login", json={**CREDENTIALS, "email": "other@example.com"}
+    )
+    assert limited.status_code == 429
+    logout = await api_client.post("/api/v1/auth/logout")
+    assert logout.status_code == 204
+    private = await api_client.get("/api/v1/auth/me?query=private-search-marker")
+    assert private.status_code == 401
+    records = "\n".join(
+        r.getMessage() for r in caplog.records if r.name == "uvicorn.error.norma.security"
+    )
+    for response, event in [
+        (login, "login"),
+        (denied, "login"),
+        (limited, "login"),
+        (logout, "logout"),
+        (private, "access_denied"),
+    ]:
+        assert any(
+            f"security_event={event} " in line and response.headers["x-request-id"] in line
+            for line in records.splitlines()
+        )
+    assert f"actor={login.json()['id']}" in records
+    for private_value in (PASSWORD, REGISTRATION["email"], token, "private-search-marker"):
+        assert private_value not in records
+
+
+async def test_account_quota_is_atomic_across_connections(
+    migrated_database: None,
+    integration_settings: Settings,
+) -> None:
+    email = f"quota-{uuid4().hex}@example.com"
+    settings = integration_settings.model_copy(
+        update={"auth_account_per_minute": 1, "auth_source_at_proxy": True}
+    )
+    engine = create_engine(settings)
+    sessions = create_session_factory(engine)
+
+    async def attempt() -> int:
+        async with sessions() as session:
+            try:
+                await admit_auth(Request({"type": "http"}), session, settings, "login", email)
+            except HTTPException as exc:
+                return exc.status_code
+            return 200
+
+    try:
+        async with sessions() as session:
+            now: datetime = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+        if now.second >= 58:
+            await asyncio.sleep(61 - now.second)
+        assert sorted(await asyncio.gather(attempt(), attempt())) == [200, 429]
+    finally:
+        key = hashlib.sha256(f"login/account/{email}".encode()).hexdigest()
+        async with sessions() as session:
+            await session.execute(delete(AuthLimit).where(AuthLimit.key == key))
+            await session.commit()
+        await engine.dispose()

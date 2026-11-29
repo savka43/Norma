@@ -9,3 +9,5 @@ RUN npm run build
 FROM nginx:stable-alpine
 COPY frontend.nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY deploy/nginx-http.conf /etc/nginx/conf.d/00-norma.conf
+COPY deploy/nginx-site.conf /etc/nginx/norma/site.conf

@@ -245,3 +245,18 @@ def test_real_pdf_conversion_keeps_cyrillic_table_and_page_number(settings: Sett
     assert "Глава 1." in result and "Ячейка А" in result and "Ячейка Б" in result
     assert "3." in result and "4." in result
     assert "7" in reader.pages[0].extract_text()
+
+
+def test_converter_environment_excludes_application_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NORMA_DATABASE_PASSWORD", "synthetic-db-secret")
+    monkeypatch.setenv("NORMA_PLAGIARISM_PASSWORD", "synthetic-soap-secret")
+    converter = tmp_path / "converter"
+    converter.write_text(
+        f"#!{sys.executable}\nimport os, sys\nfrom pathlib import Path\n"
+        "assert not any(name.startswith('NORMA_') for name in os.environ)\n"
+        "Path(sys.argv[-1]).with_suffix('.pdf').write_bytes(b'%PDF-qa')\n"
+    )
+    converter.chmod(0o700)
+    assert pdf.render_pdf(b"document", str(converter), 3, 1024) == b"%PDF-qa"

@@ -23,6 +23,7 @@ def require_csrf_header(
 
 
 async def get_current_user(
+    request: Request,
     session: SessionDep,
     token: SessionTokenDep,
     _csrf: Annotated[None, Depends(require_csrf_header)],
@@ -31,6 +32,7 @@ async def get_current_user(
     if token_hash is not None:
         user = await crud.find_session_user(session, token_hash, datetime.now(UTC))
         if user is not None:
+            request.state.actor_id = user.id
             return user
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Authentication required")
 

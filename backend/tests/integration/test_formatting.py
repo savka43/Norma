@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
+from fastapi import FastAPI
 from httpx import AsyncClient
 from pypdf import PdfReader
 from sqlalchemy import update
@@ -328,3 +329,26 @@ async def test_real_pdf_export_of_submitted_chapter_uses_pinned_multipage_docume
         if image.indirect_reference is not None
     }
     assert len(reader.pages[0].images) == 1 and len(images) == 1
+
+
+async def test_processing_quota_applies_to_import_and_export(
+    api_client: AsyncClient, api_app: FastAPI, workspace: Workspace
+) -> None:
+    lease = await acquire(api_client, workspace)
+    version = await snapshot(api_client, workspace, lease, 1)
+    path = f"/api/v1/document-versions/{version['id']}/exports"
+    api_app.state.document_workers.add(workspace.actors.student.id)
+    response = await api_client.post(path, json={"format": "docx"})
+    assert response.status_code == 429 and response.headers["retry-after"] == "1"
+    response = await api_client.post(
+        f"/api/v1/documents/{workspace.document_id}/import",
+        params={"expected_revision": 1, "confirm_replace": "true"},
+        headers={**lease, "Content-Type": DOCX_MEDIA_TYPE},
+    )
+    assert response.status_code == 429
+    authenticate(api_client, workspace.actors, workspace.actors.owner)
+    assert (await api_client.post(path, json={"format": "docx"})).status_code == 200
+    api_app.state.document_workers.clear()
+    authenticate(api_client, workspace.actors, workspace.actors.student)
+    assert (await api_client.post(path, json={"format": "docx"})).status_code == 200
+    assert not api_app.state.document_workers

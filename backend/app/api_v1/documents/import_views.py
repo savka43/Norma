@@ -7,6 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api_v1.dependencies import SessionDep
 from app.api_v1.documents import crud, service
+from app.api_v1.documents.capacity import DocumentWorkSlot
 from app.api_v1.documents.dependencies import AccessibleDocumentDep, LeaseIdDep, StudentDep
 from app.api_v1.documents.docx_import import (
     DOCX_MEDIA_TYPE,
@@ -62,7 +63,7 @@ async def read_upload_body(request: Request, media_types: Collection[str]) -> tu
 @router.post(
     "/documents/{document_id}/import",
     status_code=201,
-    responses={400: {}, 403: {}, 404: {}, 409: {}, 413: {}, 415: {}},
+    responses={400: {}, 403: {}, 404: {}, 409: {}, 413: {}, 415: {}, 429: {}},
     response_model_exclude_unset=True,
     openapi_extra={
         "requestBody": {
@@ -78,6 +79,7 @@ async def import_document(
     student: StudentDep,
     lease_id: LeaseIdDep,
     session: SessionDep,
+    _slot: DocumentWorkSlot,
 ) -> ImportResponse:
     await service.require_revision_and_lease(
         session, document, student.id, lease_id, params.expected_revision
@@ -162,7 +164,7 @@ async def get_asset(
 @router.post(
     "/documents/{document_id}/assets",
     status_code=201,
-    responses={400: {}, 403: {}, 404: {}, 409: {}, 413: {}, 415: {}},
+    responses={400: {}, 403: {}, 404: {}, 409: {}, 413: {}, 415: {}, 429: {}},
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -180,6 +182,7 @@ async def upload_asset(
     student: StudentDep,
     lease_id: LeaseIdDep,
     session: SessionDep,
+    _slot: DocumentWorkSlot,
 ) -> AssetResponse:
     await service.require_revision_and_lease(
         session, document, student.id, lease_id, params.expected_revision

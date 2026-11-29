@@ -22,6 +22,11 @@ async def run() -> None:
         logger.info("Antiplagiat worker is disabled")
         await stop.wait()
         return
+    if not (
+        settings.plagiarism_login.get_secret_value().strip()
+        and settings.plagiarism_password.get_secret_value()
+    ):
+        raise ValueError("Antiplagiat worker credentials are required when enabled")
     engine = create_engine(settings)
     sessions = create_session_factory(engine)
     client = AntiplagiatClient(settings)

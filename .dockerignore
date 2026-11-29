@@ -8,3 +8,6 @@
 !vite.config.ts
 !src/
 !src/**
+!deploy/
+!deploy/nginx-http.conf
+!deploy/nginx-site.conf
